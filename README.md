@@ -4,7 +4,9 @@
 
 Phone storage full? Paying every month for cloud space? Drive Cloud lets your phone use the external drive on your computer as if it were cloud storage. Browse it, back up to it and search it from anywhere. There is no subscription, and your files stay on your own drive.
 
-▶ **[Watch the trailer](../../releases/download/v3.0/DriveCloud-trailer.mp4)** · ⬇ **[Download Drive Cloud 3.0](../../releases/tag/v3.0)**
+<p align="center"><img src="docs/trailer.webp" alt="Drive Cloud trailer" width="100%"></p>
+
+⬇ **[Download Drive Cloud 3.0](../../releases/tag/v3.0)** · [Full-quality trailer (MP4)](../../releases/download/v3.0/DriveCloud-trailer.mp4)
 
 ## What you can do
 
