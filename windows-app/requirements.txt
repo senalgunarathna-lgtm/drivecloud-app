@@ -1,0 +1,7 @@
+pillow>=10.0
+pystray>=0.19
+qrcode>=7.4
+onnxruntime>=1.20
+numpy>=1.26
+pywebview>=5.0
+pyinstaller>=6.0

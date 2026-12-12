@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Drive Cloud</title>
+<style>
+:root {
+  --back: #0e1b1f; --accent: #7fd3e0; --good: #5fd3a4; --bad: #ff9d8c;
+  --text: #eef6f7; --muted: #9db4ba;
+  --spring: cubic-bezier(.34, 1.56, .64, 1);
+  --ease: cubic-bezier(.22, 1, .36, 1);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; }
+body {
+  background: var(--back); color: var(--text); user-select: none;
+  font: 14px/1.4 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+}
+
+/* ---- colored light drifting behind the glass */
+.blob { position: fixed; border-radius: 50%; filter: blur(80px); opacity: .42; pointer-events: none; }
+.b1 { width: 340px; height: 340px; background: var(--accent); left: -90px; top: -80px; animation: d1 14s ease-in-out infinite alternate; }
+.b2 { width: 380px; height: 380px; background: #5c6bf2; right: -120px; top: 190px; animation: d2 17s ease-in-out infinite alternate; }
+.b3 { width: 300px; height: 300px; background: var(--good); left: -70px; bottom: -90px; animation: d3 12s ease-in-out infinite alternate; }
+@keyframes d1 { to { transform: translate(110px, 80px) scale(1.15); } }
+@keyframes d2 { to { transform: translate(-130px, -70px) scale(.85); } }
+@keyframes d3 { to { transform: translate(140px, -90px) scale(1.2); } }
+
+/* ---- glass */
+.glass {
+  background: linear-gradient(180deg, rgba(255,255,255,.09), rgba(255,255,255,.04));
+  backdrop-filter: blur(28px) saturate(170%);
+  border-radius: 24px; position: relative;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.28), inset 0 0 0 1px rgba(255,255,255,.07), 0 12px 32px rgba(0,0,0,.22);
+}
+.card { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; flex: none; }
+
+/* ---- layout */
+#app { position: relative; height: 100%; display: flex; flex-direction: column; padding: 16px 20px 0; }
+header h1 { font: 700 31px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; }
+.status { display: flex; align-items: center; gap: 9px; color: var(--muted); margin: 2px 0 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); position: relative; flex: none; }
+.dot.on { background: var(--good); }
+.dot.on::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--good); animation: ping 1.8s ease-out infinite; }
+@keyframes ping { from { transform: scale(1); opacity: .9; } to { transform: scale(3.2); opacity: 0; } }
+
+main { flex: 1; position: relative; min-height: 0; }
+.page { position: absolute; inset: 0 -6px; padding: 2px 6px 104px; display: none; flex-direction: column; gap: 12px; overflow-y: auto; }
+.page.show { display: flex; animation: page .38s var(--ease); }
+.page.show > * { animation: rise .55s var(--ease) backwards; }
+.page.show > :nth-child(2) { animation-delay: .06s; }
+.page.show > :nth-child(3) { animation-delay: .12s; }
+.page.show > :nth-child(4) { animation-delay: .18s; }
+@keyframes page { from { opacity: 0; transform: scale(.94); } }
+@keyframes rise { from { opacity: 0; transform: translateY(36px); } }
+::-webkit-scrollbar { width: 8px; }
+::-webkit-scrollbar-thumb { background: rgba(255,255,255,.16); border-radius: 8px; }
+
+/* ---- controls */
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+.btn {
+  padding: 7px 16px; border-radius: 20px; background: rgba(255,255,255,.1);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22);
+  transition: transform .25s var(--spring), background .2s;
+}
+.btn:hover { background: rgba(255,255,255,.17); }
+.btn:active { transform: scale(.93); }
+.btn.primary { background: var(--accent); color: #0b191d; font-weight: 600; position: relative; overflow: hidden; }
+.btn.primary:hover { background: #9ae0eb; }
+.btn.primary::after { content: ""; position: absolute; top: 0; bottom: 0; width: 70px; left: -90px; background: linear-gradient(90deg, transparent, rgba(255,255,255,.7), transparent); transform: skewX(-20deg); }
+.btn.primary:hover::after { left: 110%; transition: left .7s var(--ease); }
+.btn.danger { color: var(--bad); }
+.btn.wide { width: 100%; padding: 11px; }
+.round { width: 34px; height: 34px; border-radius: 50%; padding: 0; display: grid; place-items: center; }
+.round svg { width: 17px; height: 17px; }
+.spin svg { animation: roll .65s var(--ease); }
+@keyframes roll { to { transform: rotate(360deg); } }
+
+.row { display: flex; align-items: center; gap: 10px; }
+.grow { flex: 1; min-width: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.label { color: var(--muted); }
+.mono { font-family: "Cascadia Mono", Consolas, monospace; }
+
+.switch { width: 44px; height: 24px; border-radius: 14px; background: rgba(255,255,255,.16); position: relative; flex: none; transition: background .3s; }
+.switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 12px; background: #fff; transition: left .35s var(--spring), width .2s; }
+.switch:active::after { width: 23px; }
+.switch[aria-checked="true"] { background: #2f86ff; }
+.switch[aria-checked="true"]::after { left: 23px; }
+.switch[aria-checked="true"]:active::after { left: 18px; }
+
+.check { display: flex; align-items: center; gap: 9px; text-align: left; }
+.box { width: 18px; height: 18px; border-radius: 6px; background: rgba(255,255,255,.14); display: grid; place-items: center; flex: none; transition: background .25s, transform .3s var(--spring); }
+.box svg { width: 12px; height: 12px; stroke: #fff; stroke-width: 3.5; fill: none; stroke-dasharray: 24; stroke-dashoffset: 24; transition: stroke-dashoffset .3s var(--ease); }
+.check[aria-checked="true"] .box { background: #2f86ff; }
+.check[aria-checked="true"] .box svg { stroke-dashoffset: 0; }
+.check:active .box { transform: scale(.8); }
+
+.server-title { font-weight: 600; font-size: 15px; color: var(--muted); transition: color .3s; }
+.server-title.on { color: var(--good); }
+.address { color: var(--accent); user-select: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.warn { color: #ffb067; }
+.logcard { flex: 1; min-height: 120px; }
+#log { flex: 1; min-height: 0; overflow-y: auto; font-size: 11.5px; user-select: text; }
+#log div { animation: fade .4s var(--ease); white-space: pre-wrap; }
+@keyframes fade { from { opacity: 0; transform: translateX(-10px); } }
+.item { animation: rise .45s var(--ease) backwards; }
+
+/* ---- the floating bar, as on the phone */
+nav.glass { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; padding: 6px; border-radius: 40px; z-index: 2; }
+nav button { width: 92px; height: 50px; border-radius: 30px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; color: var(--muted); position: relative; z-index: 1; transition: color .25s; }
+nav button svg { width: 19px; height: 19px; transition: transform .35s var(--spring); }
+nav button:active svg { transform: scale(.75); }
+nav button.active { color: var(--text); }
+nav button.active svg { transform: translateY(-1px) scale(1.14); }
+#pill { position: absolute; left: 6px; top: 6px; width: 92px; height: 50px; border-radius: 30px; background: rgba(255,255,255,.14); transition: transform .5s var(--spring); }
+
+/* ---- dialogs */
+#veil { position: fixed; inset: 0; z-index: 5; background: rgba(4,10,12,.55); backdrop-filter: blur(8px); display: none; place-items: center; padding: 18px; }
+#veil.show { display: grid; animation: veil .25s ease; }
+@keyframes veil { from { opacity: 0; } }
+#dialog { width: 100%; max-width: 390px; max-height: 100%; overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 11px; background: rgba(28,50,58,.88); animation: pop .42s var(--spring); }
+@keyframes pop { from { opacity: 0; transform: scale(.82) translateY(24px); } }
+#dialog h2 { font-size: 20px; }
+.center { align-items: center; text-align: center; }
+.qr { background: #fff; border-radius: 18px; padding: 10px; width: 224px; height: 224px; flex: none; animation: pop .5s var(--spring) .08s backwards; }
+.code { font: 700 34px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: 3px; user-select: text; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; width: 100%; }
+select { font: inherit; color: var(--text); background: #1d353d; border: 0; border-radius: 12px; padding: 8px 10px; width: 100%; }
+.ring circle { fill: none; stroke-width: 5; stroke-linecap: round; transition: stroke-dashoffset .9s linear; }
+
+#toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 20px); padding: 9px 18px; border-radius: 22px; background: rgba(40,66,75,.95); opacity: 0; pointer-events: none; transition: opacity .3s, transform .4s var(--spring); z-index: 6; white-space: nowrap; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+
+<div id="app">
+  <header>
+    <h1>Drive Cloud</h1>
+    <div class="status"><span class="dot" id="dot"></span><span id="sharing">Starting…</span></div>
+  </header>
+
+  <main>
+    <section class="page show" id="share">
+      <div class="glass card">
+        <div class="row">
+          <span class="label grow">Drives to share</span>
+          <button class="btn round" id="rescan" aria-label="Look for drives again"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 1 0-2.3 6.3"/><path d="M20 4v7h-7"/></svg></button>
+        </div>
+        <div id="drives"></div>
+      </div>
+
+      <div class="glass card">
+        <div class="server-title" id="serverTitle">Server stopped</div>
+        <div class="small muted">PC address</div>
+        <div class="row">
+          <span class="address mono grow" id="address">Finding address…</span>
+          <button class="btn" id="copy">Copy</button>
+        </div>
+        <div class="small warn" id="noTailscale" hidden>Tailscale not found, so phones cannot connect yet.</div>
+        <button class="check" id="auto" role="checkbox"><span class="box"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Start automatically when a shared drive is connected</button>
+        <button class="check" id="login" role="checkbox"><span class="box"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Open Drive Cloud when I sign in</button>
+        <button class="btn primary wide" id="toggle">Start server</button>
+      </div>
+
+      <div class="glass card">
+        <div class="row">
+          <span class="label grow">Tailscale account</span>
+          <button class="btn small" id="signIn">Sign in another account</button>
+        </div>
+        <div id="accounts"></div>
+        <div class="small muted" id="accountNote">The PC can only be on one account at a time. Your phones need to be on the same one.</div>
+      </div>
+
+      <div class="glass card logcard">
+        <div class="small muted">Server log</div>
+        <div id="log" class="mono"></div>
+      </div>
+    </section>
+
+    <section class="page" id="phones">
+      <div class="row">
+        <button class="btn primary" id="pair">Pair my phone</button>
+        <button class="btn" id="invite">Invite a friend</button>
+      </div>
+      <div class="glass card">
+        <button class="check" id="require" role="checkbox"><span class="box"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Only paired phones can connect (recommended)</button>
+      </div>
+      <div class="small muted">Phones with access</div>
+      <div id="devices" style="display:flex; flex-direction:column; gap:10px"></div>
+    </section>
+
+    <section class="page" id="activity">
+      <div class="glass card" id="history"></div>
+    </section>
+  </main>
+
+  <nav class="glass">
+    <div id="pill"></div>
+    <button class="active" data-page="share"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="7" width="18" height="11" rx="3"/><path d="M7 14h.01M11 14h.01"/></svg>Share</button>
+    <button data-page="phones"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="7" y="3" width="10" height="18" rx="3"/><path d="M11 17.5h2"/></svg>Phones</button>
+    <button data-page="activity"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg>Activity</button>
+  </nav>
+</div>
+
+<div id="veil"><div class="glass" id="dialog" role="dialog" aria-modal="true"></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+let state = null, seq = 0, api = null, ticker = 0, shownCode = null;
+const seen = {};
+
+// Names of phones, drives and files come from outside, so they only ever go in as text
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+function button(text, className, onClick) {
+  const b = el("button", "btn " + className, text);
+  b.addEventListener("click", onClick);
+  return b;
+}
+function changed(key, value) {
+  const text = JSON.stringify(value);
+  if (seen[key] === text) return false;
+  seen[key] = text;
+  return true;
+}
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(t.timer);
+  t.timer = setTimeout(() => t.classList.remove("show"), 2200);
+}
+
+async function send(message) {
+  const reply = await api.send(message);
+  if (reply && reply.type === "problem") toast(reply.text);
+  if (reply && reply.type === "code") showCode(reply);
+  await refresh();
+}
+
+// ---- drawing what the program reports
+function draw() {
+  const s = state;
+  const shared = s.drives.filter(d => d.ticked && d.present).map(d => d.label);
+  $("dot").classList.toggle("on", s.running);
+  $("sharing").textContent = s.running ? "Sharing " + shared.join(", ") : "Not sharing";
+  $("serverTitle").textContent = s.running ? "Server running" : "Server stopped";
+  $("serverTitle").classList.toggle("on", s.running);
+  $("toggle").textContent = s.running ? "Stop server" : "Start server";
+  $("address").textContent = s.url || "Finding address…";
+  $("noTailscale").hidden = !s.url || s.tailscale;
+  $("auto").setAttribute("aria-checked", s.autoStart);
+  $("login").setAttribute("aria-checked", s.openAtLogin);
+  $("require").setAttribute("aria-checked", s.requirePairing);
+
+  if (changed("drives", s.drives)) {
+    const box = $("drives");
+    const focused = document.activeElement && document.activeElement.dataset.drive;
+    box.replaceChildren();
+    if (!s.drives.length) box.append(el("div", "muted", "No external drives found"));
+    for (const d of s.drives) {
+      const row = el("div", "row");
+      row.style.padding = "4px 0";
+      const name = el("span", "grow", d.present ? d.label : d.label + " (not connected)");
+      const sw = el("button", "switch");
+      sw.setAttribute("role", "switch");
+      sw.setAttribute("aria-label", d.label);
+      sw.dataset.drive = d.key;
+      sw.setAttribute("aria-checked", d.ticked);
+      sw.addEventListener("click", () => {
+        const on = sw.getAttribute("aria-checked") !== "true";
+        sw.setAttribute("aria-checked", on);  // moves at once; the program confirms after
+        const keys = state.drives.filter(x => x.ticked && x.key !== d.key).map(x => x.key);
+        if (on) keys.push(d.key);
+        delete seen.drives;
+        setTimeout(() => send({cmd: "set_drives", drives: keys}), 280);
+      });
+      row.append(name, sw);
+      box.append(row);
+      if (focused === d.key) sw.focus();
+    }
+  }
+
+  const devices = s.devices.map(d => [d.id, d.name, d.role, d.drive, d.folder, ago(d.seen)]);
+  if (changed("devices", devices)) drawDevices();
+  if (changed("accounts", s.accounts)) drawAccounts();
+
+  if (changed("activity", s.activity)) {
+    const box = $("history");
+    box.replaceChildren();
+    if (!s.activity.length) box.append(el("div", "muted", "Nothing yet."));
+    s.activity.forEach((a, i) => {
+      const item = el("div", i < 12 ? "item" : "");
+      item.style.animationDelay = i * 35 + "ms";
+      item.append(el("div", "", a.device + " " + a.action + " " + a.path),
+                  el("div", "small muted", when(a.time)));
+      box.append(item);
+    });
+  }
+}
+
+function drawAccounts() {
+  const box = $("accounts");
+  box.replaceChildren();
+  if (!state.accounts.length) {
+    box.append(el("div", "small warn", state.accountError || "Tailscale account not found"));
+    return;
+  }
+  for (const a of state.accounts) {
+    const row = el("div", "row");
+    row.style.padding = "3px 0";
+    row.append(el("span", "grow mono small", a.account + (a.current ? "  (this PC)" : "")));
+    if (!a.current) {
+      row.append(button("Switch", "small", async () => {
+        const reply = await api.switch_account(a.id);
+        if (reply && reply.error) toast(reply.error);
+        else toast("Switched to " + a.account);
+        await refresh();
+      }));
+    }
+    box.append(row);
+  }
+}
+
+function drawDevices() {
+  const box = $("devices");
+  box.replaceChildren();
+  if (!state.devices.length) box.append(el("div", "glass card muted", "No phones yet. Press “Pair my phone”."));
+  for (const d of state.devices) {
+    const card = el("div", "glass card");
+    const row = el("div", "row");
+    const text = el("div", "grow");
+    const access = d.role === "owner" ? "Full access" : "Read-only: " + d.drive + (d.folder ? "\\" + d.folder.replaceAll("/", "\\") : "");
+    text.append(el("div", "", d.name), el("div", "small muted", access + " · seen " + ago(d.seen)));
+    text.firstChild.style.fontWeight = 600;
+    row.append(text);
+    if (d.drive) {
+      row.append(d.role === "friend"
+        ? button("Allow changes", "", () => confirmBox("Allow changes?",
+            "Let " + d.name + " upload, rename and delete on every shared drive?", "Allow changes", "primary",
+            () => send({cmd: "set_role", id: d.id, role: "owner"})))
+        : button("Make read-only", "", () => send({cmd: "set_role", id: d.id, role: "friend"})));
+    }
+    row.append(button("Remove", "danger", () => confirmBox("Remove this phone?",
+      d.name + " will no longer be able to connect.", "Remove", "danger",
+      () => send({cmd: "remove", id: d.id}))));
+    card.append(row);
+    box.append(card);
+  }
+}
+
+function ago(seconds) {
+  const gap = Math.max(0, Date.now() / 1000 - seconds);
+  if (gap < 90) return "just now";
+  if (gap < 3600) return Math.floor(gap / 60) + " min ago";
+  if (gap < 86400) return Math.floor(gap / 3600) + " h ago";
+  return new Date(seconds * 1000).toLocaleDateString(undefined, {day: "numeric", month: "short"});
+}
+function when(seconds) {
+  return new Date(seconds * 1000).toLocaleString(undefined, {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+}
+
+// ---- dialogs
+function openDialog(className, ...nodes) {
+  const dialog = $("dialog");
+  dialog.className = "glass " + className;
+  dialog.replaceChildren(...nodes);
+  $("veil").classList.remove("show");
+  void $("veil").offsetWidth;  // plays the entrance again
+  $("veil").classList.add("show");
+  const first = dialog.querySelector("select, button");
+  if (first) first.focus();
+}
+function closeDialog() {
+  clearInterval(ticker);
+  shownCode = null;
+  $("veil").classList.remove("show");
+}
+function buttons(...list) {
+  const row = el("div", "buttons");
+  row.append(...list);
+  return row;
+}
+function confirmBox(title, text, action, kind, run) {
+  openDialog("", el("h2", "", title), el("div", "muted", text),
+    buttons(button("Cancel", "", closeDialog), button(action, kind, () => { closeDialog(); run(); })));
+}
+
+function qrPicture(rows) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 " + rows.length + " " + rows.length);
+  svg.setAttribute("class", "qr");
+  svg.setAttribute("shape-rendering", "crispEdges");
+  let d = "";
+  rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === "1") d += "M" + x + " " + y + "h1v1h-1z"; }));
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d);
+  path.setAttribute("fill", "#000");
+  svg.append(path);
+  return svg;
+}
+
+function showCode(c) {
+  const owner = c.role === "owner";
+  const left = el("div", "small muted");
+  const ring = el("div", "row");
+  ring.innerHTML = '<svg class="ring" width="30" height="30" viewBox="0 0 30 30"><circle cx="15" cy="15" r="12" stroke="rgba(255,255,255,.15)"/><circle cx="15" cy="15" r="12" stroke="#7fd3e0" stroke-dasharray="75.4" transform="rotate(-90 15 15)"/></svg>';
+  ring.append(left);
+  const done = button("Done", "", closeDialog);
+  const nodes = [
+    el("h2", "", owner ? "Pair my phone" : "Invite a friend"),
+    el("div", "muted", owner ? "In the phone app, tap “Scan QR code”. This phone gets full access."
+      : "Your friend installs Drive Cloud and Tailscale, and you share this PC with them in Tailscale. Then they scan this code.")];
+  if (c.qr) nodes.push(qrPicture(c.qr));
+  nodes.push(el("div", "small muted", "Or type these into the app"), el("div", "mono address", c.url),
+             el("div", "code", c.code.slice(0, 3) + " " + c.code.slice(3)), ring, done);
+  openDialog("center", ...nodes);
+  clearInterval(ticker);
+  shownCode = {count: state.devices.length};
+  const arc = ring.querySelectorAll("circle")[1];
+  const tick = () => {
+    const seconds = Math.max(0, Math.round(c.expires - Date.now() / 1000));
+    left.textContent = seconds ? "Works once, for " + Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0") : "This code has expired";
+    arc.style.strokeDashoffset = 75.4 * (1 - seconds / 300);
+  };
+  tick();
+  ticker = setInterval(tick, 1000);
+}
+
+async function inviteFriend() {
+  const connected = state.drives.filter(d => d.ticked && d.present);
+  if (!connected.length) return toast("Tick and connect a drive first.");
+  const select = el("select");
+  for (const d of connected) {
+    const option = el("option", "", d.label);
+    option.value = d.key;
+    select.append(option);
+  }
+  let folder = "";
+  const chosen = el("span", "grow", "Whole drive");
+  select.addEventListener("change", () => { folder = ""; chosen.textContent = "Whole drive"; });
+  const row = el("div", "row");
+  row.append(chosen, button("Choose folder", "", async () => {
+    const answer = await api.choose_folder(select.value);
+    if (!answer) return;
+    if (answer.error) return toast(answer.error);
+    folder = answer.folder;
+    chosen.textContent = folder || "Whole drive";
+  }));
+  openDialog("", el("h2", "", "Invite a friend"), el("div", "muted", "Your friend can look and download, nothing else."),
+    select, row,
+    buttons(button("Cancel", "", closeDialog), button("Create invite code", "primary", () => {
+      const message = {cmd: "code", role: "friend", drive: select.value, folder};
+      closeDialog();
+      send(message);
+    })));
+}
+
+// ---- wiring
+const pages = ["share", "phones", "activity"];
+document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
+  if (b.classList.contains("active")) return;
+  document.querySelector("nav .active").classList.remove("active");
+  b.classList.add("active");
+  $("pill").style.transform = "translateX(" + pages.indexOf(b.dataset.page) * 92 + "px)";
+  document.querySelector(".page.show").classList.remove("show");
+  $(b.dataset.page).classList.add("show");
+}));
+$("toggle").addEventListener("click", () => send({cmd: "toggle"}));
+$("auto").addEventListener("click", () => send({cmd: "set_auto", value: !state.autoStart}));
+$("login").addEventListener("click", async () => { await api.set_login(!state.openAtLogin); await refresh(); });
+$("copy").addEventListener("click", async () => { if (await api.copy()) toast("Address copied"); });
+$("pair").addEventListener("click", () => send({cmd: "code", role: "owner"}));
+$("signIn").addEventListener("click", async () => {
+  const reply = await api.sign_in_account();
+  toast(reply && reply.error ? reply.error : "Sign in in the browser window");
+});
+$("invite").addEventListener("click", inviteFriend);
+$("require").addEventListener("click", () => {
+  if (!state.requirePairing) return send({cmd: "set_require", value: true});
+  confirmBox("Turn pairing off?",
+    "Any device on your Tailscale network will be able to read, change and delete files on the shared drives without pairing.",
+    "Turn pairing off", "danger", () => send({cmd: "set_require", value: false}));
+});
+$("rescan").addEventListener("click", () => {
+  const b = $("rescan");
+  b.classList.remove("spin");
+  void b.offsetWidth;
+  b.classList.add("spin");
+  delete seen.drives;
+  refresh();
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDialog(); });
+document.addEventListener("contextmenu", e => e.preventDefault());
+
+let busy = null;
+function refresh() {
+  busy = busy || (async () => {
+    try {
+      const next = await api.state(seq);
+      const log = $("log");
+      const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+      for (const line of next.log) log.append(el("div", "", line));
+      while (log.childElementCount > 200) log.firstChild.remove();
+      if (next.log.length && atEnd) log.scrollTop = log.scrollHeight;
+      seq = next.seq;
+      state = next;
+      state.accounts = next.accounts || [];
+      draw();
+      // A phone joining means the code on screen has been used
+      if (shownCode && state.devices.length > shownCode.count) {
+        closeDialog();
+        toast("Paired ✓");
+      }
+    } finally {
+      busy = null;
+    }
+  })();
+  return busy;
+}
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  await refresh();
+  setInterval(refresh, 1200);
+});
+</script>
+</body>
+</html>
