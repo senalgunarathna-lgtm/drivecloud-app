@@ -62,4 +62,4 @@ Server tests: `python windows-app/test_server.py`
 
 ## Credits
 
-Made by Aveesha Senevirathne and Senal Gunarathna with Claude.
+Made by [Aveesha Senevirathne](https://github.com/aveeshasenevirathne2-hub) and [Senal Gunarathna](https://github.com/senalgunarathna-lgtm) with Claude.
