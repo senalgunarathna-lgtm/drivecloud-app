@@ -6,7 +6,7 @@ Phone storage full? Paying every month for cloud space? Drive Cloud lets your ph
 
 <p align="center"><img src="docs/trailer.webp" alt="Drive Cloud trailer" width="100%"></p>
 
-⬇ **[Download Drive Cloud 3.0](../../releases/tag/v3.0)** · [Full-quality trailer (MP4)](../../releases/download/v3.0/DriveCloud-trailer.mp4)
+⬇ **[Download Drive Cloud 3.0](../../releases/tag/v3.0)** · [Website](https://senalgunarathna-lgtm.github.io/drivecloud-app/) · [Full-quality trailer (MP4)](../../releases/download/v3.0/DriveCloud-trailer.mp4)
 
 ## What you can do
 
