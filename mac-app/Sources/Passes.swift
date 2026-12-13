@@ -121,7 +121,7 @@ struct PassSheet: View {
     @ViewBuilder
     private var ready: some View {
         if let pass = backend.pass {
-            note_("Your friend opens Drive Cloud, taps “Watch a friend's drive” and scans this.")
+            note_("Your friend opens Drive Cloud, opens “Connect a PC” in Settings and scans this.")
             if let picture = qrImage(pass.link) {
                 Image(nsImage: picture)
                     .interpolation(.none)

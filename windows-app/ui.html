@@ -563,7 +563,7 @@ function askForTunnel(size, again) {
 function showPass(p) {
   const left = el("div", "small muted");
   const nodes = [el("h2", "", "Watch pass"),
-    el("div", "muted", "Your friend opens Drive Cloud, taps “Watch a friend's drive” and scans this.")];
+    el("div", "muted", "Your friend opens Drive Cloud, opens “Connect a PC” in Settings and scans this.")];
   if (p.qr) nodes.push(qrPicture(p.qr));
   if (p.short) nodes.push(el("div", "small muted", "Or they type this code"),
                           el("div", "code wide-code", p.short.slice(0, 4) + " " + p.short.slice(4)));
