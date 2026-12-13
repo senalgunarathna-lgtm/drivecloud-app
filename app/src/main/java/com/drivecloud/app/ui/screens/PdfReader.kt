@@ -95,7 +95,8 @@ fun PdfReader(vm: CloudViewModel, path: String, onClose: () -> Unit) {
             // Only the last file read is kept
             val file = File(folder, "open-${path.hashCode()}.pdf")
             folder.listFiles()?.filter { it != file }?.forEach { it.delete() }
-            api.download(
+            if (path.startsWith("safe:")) File(path.removePrefix("safe:")).copyTo(file, overwrite = true)
+            else api.download(
                 path, 0,
                 openOutput = { append -> FileOutputStream(file, append) },
                 isCancelled = { false },

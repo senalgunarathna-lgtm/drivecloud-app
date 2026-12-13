@@ -1,5 +1,6 @@
 package com.drivecloud.app.ui.components
 
+import com.drivecloud.app.ui.DownloadDest
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -16,7 +17,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import com.drivecloud.app.ui.components.DcTextButton as TextButton
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -149,6 +150,39 @@ fun FreeUpSpaceControls() {
         }
     }
     if (note.isNotEmpty()) Text(note, color = Muted, fontSize = 13.sp)
+
+    // The other direction: copies on the drive that are no longer on the phone
+    var back by remember { mutableStateOf<List<Cleanup.Missing>?>(null) }
+    TextButton(onClick = {
+        note = "Looking on your drive…"
+        scope.launch {
+            val missing = Cleanup.missingFromPhone(context)
+            note = when {
+                missing == null -> "Can't reach your PC"
+                missing.isEmpty() -> "Everything backed up is still on this phone"
+                else -> ""
+            }
+            back = missing?.takeIf { it.isNotEmpty() }
+        }
+    }) { Text("Get photos back to this phone", color = Accent) }
+    back?.let { missing ->
+        ConfirmDialog(
+            title = "Download to this phone?",
+            text = "${missing.size} photos and videos (${formatSize(missing.sumOf { it.size })}) will be copied " +
+                "from your drive into Pictures and Movies.",
+            confirm = "Download",
+            onConfirm = {
+                missing.forEach {
+                    Transfers.download(
+                        context, it.path,
+                        if (isVideoFile(it.path)) DownloadDest.MOVIES else DownloadDest.PICTURES
+                    )
+                }
+                note = "Downloading. See the Transfers tab."
+            },
+            onDismiss = { back = null }
+        )
+    }
     if (Build.VERSION.SDK_INT >= 31 && !MediaStore.canManageMedia(context)) {
         TextButton(onClick = {
             context.startActivity(

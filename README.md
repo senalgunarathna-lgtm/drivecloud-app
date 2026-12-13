@@ -18,6 +18,11 @@ Phone storage full? Paying every month for cloud space? Drive Cloud lets your ph
 | **Watch and read** | Open videos and PDFs without downloading them first. |
 | **Share with a friend** | Read-only access to one drive or folder, which you can remove at any time. |
 | **Watch passes** | A friend anywhere watches a drive or folder for a set time, with a QR code. No Tailscale needed on their side. |
+| **Albums and favorites** | Kept on the drive, so every phone sees them. |
+| **Encrypted Safe** | Files are encrypted on the phone with your password before they reach the drive. |
+| **Clean up** | Finds duplicate files and frees the space. |
+| **Home screen widget** | Drive space and last backup at a glance. |
+| **Creator mode** | Camera details, sorting by date, and client picks during a review. |
 | **Free up your phone** | Remove backed-up photos and videos, only after the drive shows the same file. |
 | **Stay up to date** | The apps tell you when a new version is on GitHub. |
 | **See your storage** | What is taking up space, and the biggest files. |

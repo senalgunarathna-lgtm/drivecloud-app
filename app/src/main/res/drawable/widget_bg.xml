@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The bottom bar's surface: dark, fully rounded, with a faint bright edge -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#F5142327" />
+    <stroke android:width="1dp" android:color="#3DFFFFFF" />
+    <corners android:radius="26dp" />
+</shape>

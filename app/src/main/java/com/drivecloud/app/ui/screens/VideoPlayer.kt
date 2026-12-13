@@ -49,7 +49,10 @@ fun VideoPlayer(vm: CloudViewModel, path: String, onClose: () -> Unit) {
     val player = remember(path) {
         val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(vm.mediaHeaders())
         ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(http))
+            .setMediaSourceFactory(
+                DefaultMediaSourceFactory(context)
+                    .setDataSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(context, http))
+            )
             .build()
             .apply {
                 setMediaItem(MediaItem.fromUri(vm.mediaUrl(path)))

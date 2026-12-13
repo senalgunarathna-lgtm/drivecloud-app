@@ -5,6 +5,8 @@
 
 package com.drivecloud.app.ui.screens
 
+import com.drivecloud.app.ui.Creator
+import androidx.compose.material.icons.filled.Lock
 import kotlinx.coroutines.delay
 import android.text.format.DateUtils
 import androidx.activity.compose.PredictiveBackHandler
@@ -41,9 +43,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.Button
+import com.drivecloud.app.ui.components.DcButton as Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
+import com.drivecloud.app.ui.components.DcFilterChip as FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -288,19 +290,16 @@ private fun PathChips(crumbs: List<String>, onJump: (Int) -> Unit) {
 private fun Header(vm: CloudViewModel) {
     val feel = rememberFeel()
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Image(
-            painterResource(R.drawable.ic_logo_mark),
-            contentDescription = null,
-            modifier = Modifier.height(54.dp)
-        )
-        Spacer(Modifier.width(12.dp))
+        LogoMark(size = 46.dp)
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 "Drive Cloud",
                 style = MaterialTheme.typography.headlineMedium,
-                fontSize = 24.sp,
+                fontSize = 21.sp,
                 color = Bright,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 PulseDot(active = vm.online)
@@ -319,11 +318,18 @@ private fun Header(vm: CloudViewModel) {
                 )
             }
         }
+        if (vm.server.canWrite) {
+            BarButton(Icons.Default.Lock, "Safe") {
+                feel(Feel.CLICK)
+                vm.page = Page.SAFE
+            }
+            Spacer(Modifier.width(5.dp))
+        }
         BarButton(Icons.Default.Search, "Search") {
             feel(Feel.CLICK)
             vm.page = Page.SEARCH
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(5.dp))
 
         // Rolls once when pressed, and keeps rolling while the folder is still loading
         val spin = remember { Animatable(0f) }
@@ -373,7 +379,7 @@ private fun BarButton(
     Box(
         Modifier
             .pressFeedback(source)
-            .size(48.dp)
+            .size(42.dp)
             .barStyle(CircleShape)
             .clickable(interactionSource = source, indication = null, onClick = onClick),
         contentAlignment = Alignment.Center
@@ -382,7 +388,7 @@ private fun BarButton(
             icon,
             contentDescription = label,
             tint = Bright,
-            modifier = Modifier.size(23.dp).graphicsLayer { rotationZ = rotation() }
+            modifier = Modifier.size(21.dp).graphicsLayer { rotationZ = rotation() }
         )
     }
 }
@@ -424,6 +430,8 @@ private fun ActionRow(vm: CloudViewModel, showRecent: Boolean, onRecent: () -> U
     var renaming by remember { mutableStateOf<String?>(null) }
     var moving by remember { mutableStateOf<List<String>?>(null) }
     var deleting by remember { mutableStateOf<List<String>?>(null) }
+    var filing by remember { mutableStateOf<List<String>?>(null) }
+    var sorting by remember { mutableStateOf(false) }
     val selected = vm.selected.toList()
     val feel = rememberFeel()
 
@@ -444,14 +452,22 @@ private fun ActionRow(vm: CloudViewModel, showRecent: Boolean, onRecent: () -> U
             )
 
         if (selected.isEmpty()) {
+            if (vm.clipboard.isNotEmpty() && vm.server.canWrite) {
+                chip("Paste ${vm.clipboard.size} here", true) { vm.paste() }
+                chip("Cancel paste") { vm.clearClipboard() }
+            }
             chip("Recent", showRecent, onRecent)
+            if (Creator.on && vm.server.canWrite) chip("Sort by date") { sorting = true }
         } else {
             chip("Download ${selected.size}", true) { vm.downloadSelected() }
-            chip("Pin") {
-                selected.forEach { vm.toggleFavorite(it) }
-                vm.clearSelection()
+            if (vm.server.canWrite) {
+                chip("Favorite") { vm.changeLibrary("Added to favorites", "favorite", selected) }
+                chip("Add to album") { filing = selected }
             }
             if (vm.server.canWrite) {
+                chip("Copy") { vm.copyToClipboard(selected, cut = false) }
+                chip("Cut") { vm.copyToClipboard(selected, cut = true) }
+                chip("To Safe") { vm.moveToSafe(selected) }
                 if (selected.size == 1) chip("Rename") { renaming = selected.first() }
                 chip("Move") { moving = selected }
                 chip("Delete") { deleting = selected }
@@ -459,6 +475,9 @@ private fun ActionRow(vm: CloudViewModel, showRecent: Boolean, onRecent: () -> U
             chip("Clear") { vm.clearSelection() }
         }
     }
+
+    filing?.let { paths -> AlbumPicker(vm, paths) { filing = null } }
+    if (sorting) SortByDateDialog(vm, vm.path) { sorting = false }
 
     renaming?.let { path ->
         NameDialog(
@@ -501,20 +520,7 @@ private fun StatusCard(vm: CloudViewModel) {
         ) {
             val seen = vm.lastSeen
             when {
-                vm.needsPairing || vm.server.url.isEmpty() -> {
-                    Text("Connect this phone", color = Bright, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "Run Drive Cloud on your computer, open Phones and press “Pair my phone”.",
-                        color = Muted,
-                        fontSize = 13.sp
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(
-                        onClick = { vm.page = Page.CONNECT },
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)
-                    ) { Text("Scan the code") }
-                }
+                vm.needsPairing || vm.server.url.isEmpty() -> SetupGuide { vm.page = Page.CONNECT }
                 seen != null -> {
                     Text("Offline", color = Bright, fontWeight = FontWeight.SemiBold)
                     Text(

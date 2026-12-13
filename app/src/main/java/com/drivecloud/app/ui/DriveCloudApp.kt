@@ -1,5 +1,9 @@
 package com.drivecloud.app.ui
 
+import com.drivecloud.app.ui.screens.CleanerPage
+import com.drivecloud.app.ui.screens.AlbumsPage
+import androidx.compose.material.icons.filled.PhotoLibrary
+import com.drivecloud.app.ui.screens.SafePage
 import com.drivecloud.app.ui.components.DeleteAfterBackupEffect
 import com.drivecloud.app.data.Online
 import kotlinx.coroutines.delay
@@ -7,6 +11,7 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -151,7 +156,7 @@ private fun DriveCloudScreen(vm: CloudViewModel) {
 
     val dockItems = listOf(
         DockItem("Files", Icons.Default.Folder),
-        DockItem("Smart", Icons.Default.AutoAwesome),
+        DockItem("Photos", Icons.Default.PhotoLibrary),
         DockItem("Transfers", Icons.Default.SwapVert),
         DockItem("Storage", Icons.Default.DonutLarge),
         DockItem("Settings", Icons.Default.Settings)
@@ -170,8 +175,9 @@ private fun DriveCloudScreen(vm: CloudViewModel) {
                     targetState = tab,
                     transitionSpec = {
                         val forward = targetState > initialState
-                        (slideInHorizontally(tween(280)) { if (forward) it / 6 else -it / 6 } + fadeIn(tween(280))) togetherWith
-                            (slideOutHorizontally(tween(220)) { if (forward) -it / 6 else it / 6 } + fadeOut(tween(160)))
+                        (slideInHorizontally(spring(0.9f, 420f)) { if (forward) it / 12 else -it / 12 } +
+                            scaleIn(spring(0.85f, 420f), initialScale = 0.97f) + fadeIn(tween(180, 40))) togetherWith
+                            fadeOut(tween(90))
                     },
                     label = "tabs"
                 ) { current ->
@@ -217,14 +223,17 @@ private fun DriveCloudScreen(vm: CloudViewModel) {
                 LaunchedEffect(vm.page) { if (vm.page != Page.NONE) shownPage = vm.page }
                 AnimatedVisibility(
                     visible = vm.page != Page.NONE,
-                    enter = slideInVertically(tween(300)) { it / 6 } + fadeIn(tween(220)),
-                    exit = slideOutVertically(tween(220)) { it / 6 } + fadeOut(tween(180))
+                    enter = scaleIn(spring(0.82f, 420f), initialScale = 0.93f) + fadeIn(tween(170)),
+                    exit = scaleOut(tween(160), targetScale = 0.95f) + fadeOut(tween(140))
                 ) {
                     when (if (vm.page != Page.NONE) vm.page else shownPage) {
                         Page.SEARCH -> SearchPage(vm)
                         Page.TRASH -> TrashPage(vm)
                         Page.ACTIVITY -> ActivityPage(vm)
                         Page.CONNECT -> ConnectPage(vm)
+                        Page.SAFE -> SafePage(vm)
+                        Page.ALBUMS -> AlbumsPage(vm)
+                        Page.CLEAN -> CleanerPage(vm)
                         Page.NONE -> {}
                     }
                 }

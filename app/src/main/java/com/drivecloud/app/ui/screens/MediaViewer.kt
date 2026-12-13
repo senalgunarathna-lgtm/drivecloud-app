@@ -1,5 +1,6 @@
 package com.drivecloud.app.ui.screens
 
+import com.drivecloud.app.ui.components.ViewerActions
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.core.animate
@@ -240,6 +241,7 @@ fun MediaViewer(
                 modifier = Modifier.weight(1f)
             )
             Text("${pager.currentPage + 1}/${photos.size}", color = Color(0xFFB4C2C6), fontSize = 12.sp)
+            photos.getOrNull(pager.currentPage)?.let { ViewerActions(vm, it.path) }
         }
     }
 }

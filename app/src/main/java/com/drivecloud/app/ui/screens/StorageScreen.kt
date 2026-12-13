@@ -1,5 +1,6 @@
 package com.drivecloud.app.ui.screens
 
+import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -88,6 +89,12 @@ fun StorageScreen(vm: CloudViewModel) {
         }
 
         if (vm.server.canWrite) {
+            if (vm.server.canWrite) {
+                InfoRow(
+                    Icons.Default.CleaningServices, "Clean up", "Find duplicates and free space",
+                    onClick = { vm.page = Page.CLEAN }
+                )
+            }
             InfoRow(Icons.Default.Delete, "Trash", "Put deleted files back", onClick = { vm.page = Page.TRASH })
             InfoRow(Icons.Default.History, "Activity", "Who uploaded and changed what", onClick = { vm.page = Page.ACTIVITY })
         }

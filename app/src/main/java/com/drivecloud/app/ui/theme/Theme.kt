@@ -1,7 +1,9 @@
 package com.drivecloud.app.ui.theme
 
 import android.content.Context
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -14,6 +16,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.drivecloud.app.R
 
@@ -178,12 +181,17 @@ fun DriveCloudTheme(content: @Composable () -> Unit) {
             surfaceVariant = c.surfaceHigh,
             onSurfaceVariant = c.muted,
             surfaceContainer = c.surface,
-            surfaceContainerHigh = c.surface,
+            surfaceContainerHigh = c.barSolid,
             surfaceContainerHighest = c.surfaceHigh,
             surfaceContainerLow = c.surface,
             outline = c.outline
         ),
         typography = AppTypography,
+        shapes = Shapes(
+            extraSmall = RoundedCornerShape(18.dp), small = RoundedCornerShape(18.dp),
+            medium = RoundedCornerShape(22.dp), large = RoundedCornerShape(26.dp),
+            extraLarge = RoundedCornerShape(30.dp)
+        ),
         content = content
     )
 }

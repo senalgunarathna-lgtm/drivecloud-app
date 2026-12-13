@@ -1,5 +1,8 @@
 package com.drivecloud.app.ui.screens
 
+import com.drivecloud.app.ui.Page
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Collections
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
@@ -78,6 +81,11 @@ fun SmartScreen(vm: CloudViewModel) {
 
     BackHandler(enabled = vm.smartCategory != null) { vm.smartCategory = null }
 
+    if (vm.galleryOpen) {
+        GalleryGrid(vm) { vm.galleryOpen = false }
+        return
+    }
+
     AnimatedContent(
         targetState = vm.smartCategory,
         transitionSpec = {
@@ -105,12 +113,35 @@ private fun Overview(vm: CloudViewModel) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Smart", style = MaterialTheme.typography.headlineMedium, color = Bright)
+                    Text("Photos", style = MaterialTheme.typography.headlineMedium, color = Bright)
                     Text("Sorted by your PC. Nothing is sent to an AI service.", color = Muted, fontSize = 12.sp)
                 }
                 IconButton(onClick = { vm.sortLibrary() }, enabled = !library.running) {
                     Icon(Icons.Default.Refresh, contentDescription = "Look again", tint = Bright)
                 }
+            }
+        }
+
+        // The whole drive as a gallery, and its documents, one tap away
+        item {
+            val count = (library.media?.images?.size ?: 0) + (library.media?.videos?.size ?: 0)
+            ShortcutCard(Icons.Default.PhotoLibrary, "Gallery", "$count by month") { vm.galleryOpen = true }
+        }
+        if (vm.server.canWrite) {
+            item {
+                ShortcutCard(Icons.Default.Collections, "Albums", "${vm.albums.albums.size} albums") {
+                    vm.page = Page.ALBUMS
+                }
+            }
+            item {
+                ShortcutCard(Icons.Default.Favorite, "Favorites", "${vm.favorites.size} saved") {
+                    vm.page = Page.ALBUMS
+                }
+            }
+        }
+        item {
+            ShortcutCard(Icons.Default.PictureAsPdf, "PDFs", "${library.media?.pdfs?.size ?: 0} documents") {
+                vm.smartCategory = Category.PDFS
             }
         }
 
@@ -155,6 +186,31 @@ private fun Overview(vm: CloudViewModel) {
         itemsIndexed(shown, key = { _, it -> it.name }) { index, category ->
             CategoryTile(vm, category, index, Modifier.animateItem())
         }
+    }
+}
+
+@Composable
+private fun ShortcutCard(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    line: String,
+    onClick: () -> Unit
+) {
+    val feel = rememberFeel()
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(24.dp))
+            .clickable {
+                feel(Feel.CLICK)
+                onClick()
+            }
+            .padding(18.dp)
+    ) {
+        Icon(icon, contentDescription = null, tint = Accent, modifier = Modifier.size(30.dp))
+        Spacer(Modifier.height(10.dp))
+        Text(title, color = Bright, fontWeight = FontWeight.SemiBold, fontSize = 17.sp)
+        Text(line, color = Muted, fontSize = 12.sp)
     }
 }
 

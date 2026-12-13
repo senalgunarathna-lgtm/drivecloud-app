@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">DriveCloud2</string>
+    <string name="widget_description">Space on your drive and when you last backed up</string>
 </resources>

@@ -53,6 +53,7 @@ class App:
     presence = None
     tunnel = None
     update = None
+    making_pass = False  # a link being set up has no guest yet and must not be tidied away
 
     def __init__(self):
         self.store = Store()
@@ -102,17 +103,35 @@ class App:
     def tend_passes(self) -> None:
         for guest in self.store.end_passes():
             self.log(f"Watch time is over for {guest['name']}")
-        if self.tunnel and self.server and self.server.guest_httpd and not self.store.guest_waiting():
+        if (self.tunnel and not self.making_pass and self.server and self.server.guest_httpd
+                and not self.store.guest_waiting()):
             self.end_link()
             self.log("Public link closed")
 
+    def nothing_to_share(self) -> str:
+        """Why the server cannot start, in words that say what to do."""
+        ticked = self.store.cfg["drives"]
+        plugged = [drive_label(d) for d in list_drives() if drive_present(d)]
+        if not plugged:
+            return "No external drive is plugged in. Plug one in, then tick it on the Share tab."
+        if not any(d in ticked for d in list_drives()):
+            return f"No drive is ticked. Tick one on the Share tab: {', '.join(plugged)}."
+        return "The ticked drive is not plugged in. Plug it in, or tick another on the Share tab."
+
     def make_pass(self, drive: str, folder: str, minutes: int) -> dict:
+        self.making_pass = True
+        try:
+            return self._make_pass(drive, folder, minutes)
+        finally:
+            self.making_pass = False
+
+    def _make_pass(self, drive: str, folder: str, minutes: int) -> dict:
         if not self.tunnel:
             return {"type": "problem", "text": "Watch passes are not available in this window."}
         if not self.server:
             self.start_server(manual=True)
         if not self.server:
-            return {"type": "problem", "text": "Tick a connected drive first, then try again."}
+            return {"type": "problem", "text": self.nothing_to_share()}
         if drive not in self.connected_drives():
             return {"type": "problem", "text": "That drive is not connected."}
         if not self.tunnel.program():
@@ -224,7 +243,7 @@ class App:
         if not self.server:
             self.start_server(manual=True)
         if not self.server:
-            return {"type": "problem", "text": "Tick a connected drive first, then try again."}
+            return {"type": "problem", "text": self.nothing_to_share()}
         role = "friend" if role == "friend" else "owner"
         code = self.store.new_code(role, drive if role == "friend" else "", folder if role == "friend" else "")
         link = "drivecloud://pair?" + urlencode({"url": self.url(), "code": code})

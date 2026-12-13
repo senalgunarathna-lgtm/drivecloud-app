@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 
-APP_VERSION = "3.2"
+APP_VERSION = "3.4"
 REPO = "senalgunarathna-lgtm/drivecloud-app"
 CONFIG_URL = "https://senalgunarathna-lgtm.github.io/drivecloud-app/config.json"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"

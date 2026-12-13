@@ -54,6 +54,7 @@ class MainActivity : ComponentActivity() {
 
         Servers.init(this)
         Look.load(this)
+        com.drivecloud.app.ui.Creator.load(this)
         val prefs = AppPrefs(this)
         locked = prefs.appLock
         if (savedInstanceState == null) take(intent)

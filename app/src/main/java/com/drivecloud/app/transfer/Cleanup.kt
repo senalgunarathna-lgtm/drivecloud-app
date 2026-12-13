@@ -56,6 +56,37 @@ object Cleanup {
             }
     }
 
+    /** A file on the drive's backup folder that this phone no longer has. */
+    data class Missing(val path: String, val size: Long)
+
+    /** Names and sizes of every photo and video on the phone, wherever it is. */
+    private fun onPhone(context: Context): Set<Pair<String, Long>> {
+        val columns = arrayOf(MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE)
+        val found = HashSet<Pair<String, Long>>()
+        listOf(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, MediaStore.Video.Media.EXTERNAL_CONTENT_URI).forEach { uri ->
+            context.contentResolver.query(uri, columns, null, null, null)?.use { row ->
+                while (row.moveToNext()) found.add(row.getString(0).orEmpty() to row.getLong(1))
+            }
+        }
+        return found
+    }
+
+    /** What was backed up and is not on the phone any more. Null when the drive can't be reached. */
+    suspend fun missingFromPhone(context: Context): List<Missing>? = withContext(Dispatchers.IO) {
+        val app = AppPrefs(context)
+        val server = Servers.find(app.backupServerId)?.takeIf { it.canWrite } ?: return@withContext null
+        val api = CloudApi { server.copy(drive = app.backupDrive) }
+        if (!api.ping()) return@withContext null
+        val here = onPhone(context)
+        runCatching {
+            api.list(app.backupFolder).filter { it.isDirectory }.flatMap { album ->
+                api.list("${app.backupFolder}/${album.name}")
+                    .filter { !it.isDirectory && (it.name to it.size) !in here }
+                    .map { Missing("${app.backupFolder}/${album.name}/${it.name}", it.size) }
+            }
+        }.getOrNull()
+    }
+
     /** What to launch so that Android removes these (after asking the user). */
     fun request(context: Context, items: List<PhoneMedia>): IntentSender? {
         if (!supported || items.isEmpty()) return null

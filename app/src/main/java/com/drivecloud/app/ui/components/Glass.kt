@@ -22,13 +22,13 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 
-/** Frosted glass card: a soft gradient with a faint edge. */
-fun Modifier.glass(shape: Shape = RoundedCornerShape(20.dp)): Modifier {
+/** A card, in the same surface and bright top edge as the bottom bar. */
+fun Modifier.glass(shape: Shape = RoundedCornerShape(22.dp)): Modifier {
     val c = Look.colors
     return this
         .clip(shape)
-        .background(Brush.verticalGradient(listOf(c.glassTop, c.glassBottom)))
-        .border(1.dp, c.glassEdge, shape)
+        .background(c.barSolid)
+        .border(1.dp, Brush.verticalGradient(listOf(c.barEdge, c.barEdge.copy(alpha = 0.06f))), shape)
 }
 
 /** The content behind the dock, which the dock blurs. */

@@ -30,6 +30,7 @@ from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
+import drivecloud_extras as extras
 import drivecloud_smart as smart
 
 PORT = 8080
@@ -39,6 +40,8 @@ VERSION = 3
 CHUNK = 1024 * 1024
 THUMB_MAX = 360
 TRASH = ".DriveCloudTrash"
+# Private files the owner has put away: never listed, searched or shown to anyone else
+SAFE = ".DriveCloudSafe"
 PART_SUFFIX = ".dcpart"
 RAW_EXT = {".dng", ".arw", ".cr2", ".cr3", ".nef", ".orf", ".rw2", ".raf"}
 IMAGE_EXT = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".heic", ".heif"} | RAW_EXT
@@ -396,7 +399,7 @@ def unique_path(full: str) -> str:
 
 def hidden(name: str) -> bool:
     return (name.startswith("$") or name == "System Volume Information"
-            or name == TRASH or name.endswith(PART_SUFFIX) or (IS_MAC and name.startswith(".")))
+            or name == TRASH or name == SAFE or name == extras.DATA or name.endswith(PART_SUFFIX) or (IS_MAC and name.startswith(".")))
 
 
 def entry_for(path: str, name: str) -> dict | None:
@@ -756,7 +759,7 @@ class _BITMAPINFOHEADER(ctypes.Structure):
                 ("used", wintypes.DWORD), ("important", wintypes.DWORD), ("colors", wintypes.DWORD * 3)]
 
 
-def shell_thumb(path: str):
+def shell_thumb(path: str, size: int = THUMB_MAX):
     """The picture Explorer would show for a file, using the video codecs built into Windows."""
     from PIL import Image
 
@@ -782,7 +785,7 @@ def shell_thumb(path: str):
         get_image = ctypes.WINFUNCTYPE(ctypes.HRESULT, ctypes.c_void_p, _SIZE, ctypes.c_int,
                                        ctypes.POINTER(ctypes.c_void_p))(vtable[3])
         # thumbnail only (no generic file icon), a bigger one is fine
-        get_image(factory, _SIZE(THUMB_MAX, THUMB_MAX), 0x8 | 0x1, ctypes.byref(bitmap))
+        get_image(factory, _SIZE(size, size), 0x8 | 0x1, ctypes.byref(bitmap))
 
         info = _BITMAP()
         gdi32.GetObjectW(bitmap, ctypes.sizeof(info), ctypes.byref(info))
@@ -807,13 +810,13 @@ def shell_thumb(path: str):
         ole32.CoUninitialize()
 
 
-def quicklook_thumb(path: str):
+def quicklook_thumb(path: str, size: int = THUMB_MAX):
     """The picture Finder would show for a file (videos, HEIC, camera RAW)."""
     from PIL import Image
 
     with tempfile.TemporaryDirectory() as out:
         try:
-            subprocess.run(["/usr/bin/qlmanage", "-t", "-s", str(THUMB_MAX), "-o", out, path],
+            subprocess.run(["/usr/bin/qlmanage", "-t", "-s", str(size), "-o", out, path],
                            capture_output=True, timeout=30)
         except (OSError, subprocess.SubprocessError):
             return None
@@ -883,10 +886,10 @@ class Denied(Exception):
 
 OPEN_ROUTES = {"/api/ping", "/api/info", "/api/pair"}
 # Everything the public link offers: nothing that changes, lists people or searches the whole drive
-GUEST_ROUTES = OPEN_ROUTES | {"/api/list", "/api/thumb", "/api/download"}
+GUEST_ROUTES = OPEN_ROUTES | {"/api/list", "/api/thumb", "/api/download", "/api/preview", "/api/picks"}
 LIMITED = ("friend", "guest")  # may only look, and only inside what they were given
 OWNER_ROUTES = {"/api/upload", "/api/upload/status", "/api/upload/cancel", "/api/folder", "/api/rename",
-                "/api/move", "/api/delete", "/api/trash", "/api/trash/restore", "/api/trash/erase", "/api/activity"}
+                "/api/move", "/api/copy", "/api/delete", "/api/library", "/api/duplicates", "/api/organize", "/api/trash", "/api/trash/restore", "/api/trash/erase", "/api/activity"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -911,6 +914,9 @@ class Handler(BaseHTTPRequestHandler):
     # -- request details
     def _arg(self, name: str, default: str = "") -> str:
         return parse_qs(urlparse(self.path).query, keep_blank_values=True).get(name, [default])[0]
+
+    def _paths(self) -> str:
+        return " ".join(self._arg(name) for name in ("path", "to", "name"))
 
     def _number(self, name: str, default: int) -> int:
         try:
@@ -976,6 +982,8 @@ class Handler(BaseHTTPRequestHandler):
             if handler is None or (self.server.guest and route not in GUEST_ROUTES):
                 raise Denied(404, "Not found")
             device = self._who()
+            if device and device["role"] in LIMITED and SAFE.casefold() in self._paths().casefold():
+                raise Denied(403, "That is private")
             if route not in OPEN_ROUTES:
                 if device is None:
                     raise Denied(401, "This phone is not paired with the PC")
@@ -1292,6 +1300,91 @@ class Handler(BaseHTTPRequestHandler):
         self.server.store.record(device["name"], "renamed", f"{rel} \u2192 {name}")
         self._json({"ok": True})
 
+    # -- albums and favorites
+    def library(self, device):
+        drive, _ = self._roots(device)
+        self._json(extras.load_library(drive))
+
+    def library_change(self, device):
+        drive, _ = self._roots(device)
+        length = self._body_length()
+        if not 0 < length <= 1_000_000:
+            raise Denied(400, "Bad request")
+        try:
+            self._json(extras.change_library(drive, json.loads(self.rfile.read(length))))
+        except (ValueError, TypeError, AttributeError):
+            raise Denied(400, "Bad request")
+
+    def picks(self, device):
+        """A client's favorites during a review, kept under the name their phone joined with."""
+        drive, root = self._roots(device)
+        rel = self._arg("path")
+        full = safe_path(root, rel)
+        if rel and not os.path.isfile(full):
+            raise Denied(404, "File not found")
+        client = device["name"]
+        inside = os.path.relpath(full, drive).replace("\\", "/")
+        picks = (extras.toggle_pick(drive, client, inside) if rel and self.command == "POST"
+                 else extras.load_library(drive)["picks"].get(client, []))
+        prefix = os.path.relpath(root, drive).replace("\\", "/")
+        prefix = "" if prefix == "." else prefix + "/"
+        self._json([p[len(prefix):] for p in picks if p.startswith(prefix)])
+
+    def find_duplicates(self, device):
+        _, root = self._roots(device)
+        self._json(extras.duplicates(root, walk))
+
+    # -- creator tools
+    def _file_here(self, device) -> str:
+        _, root = self._roots(device)
+        full = safe_path(root, self._arg("path"))
+        if not os.path.isfile(full):
+            raise Denied(404, "File not found")
+        return full
+
+    def details(self, device):
+        self._json(extras.details(self._file_here(device)))
+
+    def preview(self, device):
+        shell = shell_thumb if IS_WINDOWS else quicklook_thumb
+        data = extras.preview(self._file_here(device), shell)
+        if data is None:
+            raise Denied(404, "No preview for this file")
+        self._send(200, "image/jpeg", data)
+
+    def organize(self, device):
+        self.forget_index()
+        _, root = self._roots(device)
+        folder = safe_path(root, self._arg("path"))
+        if not os.path.isdir(folder):
+            raise Denied(404, "Folder not found")
+        project = check_name(self._arg("name")) if self._arg("name").strip() else ""
+        result = extras.organize(folder, project)
+        self.server.store.record(device["name"], "sorted by date", self._arg("path") or "Drive")
+        self._json(result)
+
+    def copy(self, device):
+        """Copies a file or folder into another folder. Nothing already there is overwritten."""
+        self.forget_index()
+        _, root = self._roots(device)
+        rel = self._arg("path")
+        full = self._existing(root, rel)
+        folder = safe_path(root, self._arg("to"))
+        if not os.path.isdir(folder):
+            raise Denied(404, "Folder not found")
+        if (os.path.normcase(folder) + os.sep).startswith(os.path.normcase(full) + os.sep):
+            raise Denied(400, "A folder can't be copied into itself")
+        size = _folder_size(full) if os.path.isdir(full) else os.path.getsize(full)
+        if size > shutil.disk_usage(folder).free:
+            raise Denied(507, "Not enough space on the drive")
+        target = unique_path(os.path.join(folder, os.path.basename(full)))
+        if os.path.isdir(full):
+            shutil.copytree(full, target, ignore=lambda d, names: [n for n in names if hidden(n)])
+        else:
+            shutil.copy2(full, target)
+        self.server.store.record(device["name"], "copied", f"{rel} \u2192 {self._arg('to') or 'Drive'}", size)
+        self._json({"ok": True})
+
     def move(self, device):
         self.forget_index()
         _, root = self._roots(device)
@@ -1359,6 +1452,15 @@ ROUTES = {
     ("POST", "/api/folder"): Handler.new_folder,
     ("POST", "/api/rename"): Handler.rename,
     ("POST", "/api/move"): Handler.move,
+    ("POST", "/api/copy"): Handler.copy,
+    ("GET", "/api/library"): Handler.library,
+    ("POST", "/api/library"): Handler.library_change,
+    ("GET", "/api/picks"): Handler.picks,
+    ("POST", "/api/picks"): Handler.picks,
+    ("GET", "/api/duplicates"): Handler.find_duplicates,
+    ("GET", "/api/details"): Handler.details,
+    ("GET", "/api/preview"): Handler.preview,
+    ("POST", "/api/organize"): Handler.organize,
     ("POST", "/api/delete"): Handler.delete,
     ("GET", "/api/trash"): Handler.trash,
     ("POST", "/api/trash/restore"): Handler.restore,

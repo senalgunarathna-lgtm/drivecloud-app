@@ -225,6 +225,128 @@ class ServerTest(unittest.TestCase):
         finally:
             self.server.close_guest_door()
 
+    def test_04f_copy_and_the_safe(self):
+        post = lambda route, token=None, **p: self.call(route, token or self.owner, method="POST", **p)[0]
+        self.assertEqual(post("/api/folder", path="", name="Copies"), 200)
+        self.assertEqual(post("/api/copy", path="hello.txt", to="Copies"), 200)
+        self.assertEqual(post("/api/copy", path="hello.txt", to="Copies"), 200)
+        self.assertEqual(sorted(self.names(self.owner, "Copies")), ["hello (1).txt", "hello.txt"])
+        self.assertIn("hello.txt", self.names(self.owner))
+        self.assertEqual(post("/api/copy", path="Copies", to="Copies"), 400)
+        self.assertEqual(post("/api/copy", self.friend, path="big.png", to=""), 403)
+
+        # The Safe: the owner can use it, it shows in no listing or search, and a friend cannot reach it
+        self.assertEqual(post("/api/folder", path="", name=s.SAFE), 200)
+        self.assertEqual(post("/api/move", path="Copies/hello.txt", to=s.SAFE), 200)
+        self.assertNotIn(s.SAFE, self.names(self.owner))
+        self.assertEqual(self.names(self.owner, s.SAFE), ["hello.txt"])
+        found = json.loads(self.call("/api/search", self.owner, q="hello")[1])["results"]
+        self.assertFalse([e for e in found if e["path"].startswith(s.SAFE)])
+        self.assertEqual(self.call("/api/list", self.friend, path=s.SAFE)[0], 403)
+        for name in ("Copies", s.SAFE):
+            shutil.rmtree(os.path.join(self.drive, name))
+
+    def test_04f2_what_the_encrypted_safe_does(self):
+        def post(route, body=b"", **p):
+            status, reply = self.call(route, self.owner, method="POST", body=body, **p)
+            self.assertEqual(status, 200, reply)
+            return json.loads(reply)
+
+        os.makedirs(os.path.join(self.drive, s.SAFE))
+        with open(os.path.join(self.drive, "plain.jpg"), "wb") as f:
+            f.write(b"original" * 1000)
+        sealed = b"DCS1" + os.urandom(5000)
+        saved = post("/api/upload", body=sealed, path=f"{s.SAFE}/plain.jpg.a1.dcs", id="abc", offset="0",
+                     total=str(len(sealed)), modified="1700000000")
+        self.assertEqual((saved["complete"], saved["path"]), (True, f"{s.SAFE}/plain.jpg.a1.dcs"))
+        self.assertEqual(self.call("/api/download", self.owner, path=saved["path"])[1], sealed)
+        gone = post("/api/delete", path="plain.jpg")
+        post("/api/trash/erase", id=gone["id"])
+        self.assertFalse(os.path.exists(os.path.join(self.drive, "plain.jpg")))
+        self.assertNotIn(b"plain.jpg", self.call("/api/trash", self.owner)[1])
+        shutil.rmtree(os.path.join(self.drive, s.SAFE))
+
+    def test_04g_a_pass_survives_being_set_up(self):
+        import drivecloud_app as a
+
+        app = a.App.__new__(a.App)
+        app.store, app.server, app.short_codes = self.store, self.server, []
+        app.lock, app.log, app.url = threading.Lock(), lambda m: None, lambda: "x"
+        app.connected_drives = lambda: ["T:"]
+
+        class SlowTunnel:  # takes as long as the real one, while the tidying keeps running
+            stopped = 0
+
+            def program(self):
+                return "here"
+
+            def start(self, port):
+                for _ in range(5):
+                    app.tend_passes()
+                    time.sleep(0.05)
+                return "https://example.trycloudflare.com"
+
+            def stop(self):
+                SlowTunnel.stopped += 1
+
+        app.tunnel = SlowTunnel()
+        self.server.guest_port = PORT + 9
+        real = a.online.publish_pass
+        a.online.publish_pass = lambda *args: ""
+        try:
+            reply = app.make_pass("T:", "", 30)
+            app.tend_passes()
+            self.assertEqual(reply["type"], "pass", reply)
+            self.assertEqual(SlowTunnel.stopped, 0, "the link was closed while it was being made")
+            self.assertIsNotNone(self.server.guest_httpd)
+        finally:
+            a.online.publish_pass = real
+            self.store.pending.clear()
+            self.server.close_guest_door()
+
+    def test_04h_albums_cleaner_previews_and_sorting(self):
+        def post(route, token=None, body=b"", **p):
+            status, reply = self.call(route, token or self.owner, method="POST", body=body, **p)
+            return status, reply
+
+        change = lambda **c: post("/api/library", body=json.dumps(c).encode())
+        self.assertEqual(change(action="favorite", paths=["hello.txt"])[0], 200)
+        self.assertEqual(change(action="album_add", name="Trip", paths=["Photos/big.png"])[0], 200)
+        library = json.loads(self.call("/api/library", self.owner)[1])
+        self.assertEqual((library["favorites"], library["albums"]), (["hello.txt"], {"Trip": ["Photos/big.png"]}))
+        self.assertNotIn(".DriveCloudData", self.names(self.owner))
+        self.assertEqual(self.call("/api/library", self.friend)[0], 403)
+
+        work = os.path.join(self.drive, "Work")
+        os.makedirs(os.path.join(work, "copy"))
+        data = os.urandom(200_000)
+        for name in ("a.bin", "copy/b.bin"):
+            with open(os.path.join(work, name), "wb") as f:
+                f.write(data)
+        found = json.loads(self.call("/api/duplicates", self.owner)[1])
+        self.assertIn({"Work/a.bin", "Work/copy/b.bin"}, [set(g["paths"]) for g in found["groups"]])
+
+        self.assertEqual(json.loads(self.call("/api/details", self.owner, path="Photos/big.png")[1])["width"], 900)
+        status, picture = self.call("/api/preview", self.owner, path="Photos/big.png")
+        self.assertEqual((status, picture[:2]), (200, b"\xff\xd8"))
+
+        from PIL import Image
+        Image.new("RGB", (32, 32)).save(os.path.join(work, "shot.jpg"))
+        os.utime(os.path.join(work, "shot.jpg"), (1_700_000_000, 1_700_000_000))
+        status, reply = post("/api/organize", path="Work", name="Wedding")
+        self.assertEqual((status, json.loads(reply)["moved"]), (200, 1))
+        day = time.strftime("%Y-%m-%d", time.localtime(1_700_000_000))
+        self.assertTrue(os.path.isfile(os.path.join(work, "Wedding", day, "shot.jpg")))
+        self.assertEqual(post("/api/organize", self.friend, path="")[0], 403)
+
+        # A client may mark favorites during a review, and nothing else in the library
+        picks = json.loads(post("/api/picks", self.friend, path="big.png")[1])
+        self.assertEqual(picks, ["big.png"])
+        self.assertEqual(json.loads(self.call("/api/library", self.owner)[1])["picks"]["Friend phone"],
+                         ["Photos/big.png"])
+        shutil.rmtree(work)
+        shutil.rmtree(os.path.join(self.drive, ".DriveCloudData"))
+
     def test_05_friend_is_read_only_and_boxed_in(self):
         self.assertEqual(self.names(self.friend), ["big.png"])
         self.assertEqual(self.call("/api/search", self.friend, q="secret")[1].count(b"secret.txt"), 0)

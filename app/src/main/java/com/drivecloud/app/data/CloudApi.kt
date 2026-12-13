@@ -48,6 +48,20 @@ data class TrashItem(
 
 data class Activity(val time: Double, val device: String, val action: String, val path: String, val size: Long)
 
+/** Where private files are kept on the drive. The PC hides it from lists, search and friends. */
+const val SAFE_FOLDER = ".DriveCloudSafe"
+
+/** Favorites, albums and what review clients picked, all kept on the drive. */
+data class Library(
+    val favorites: List<String> = emptyList(),
+    val albums: Map<String, List<String>> = emptyMap(),
+    val picks: Map<String, List<String>> = emptyMap()
+)
+
+data class DuplicateGroup(val size: Long, val paths: List<String>)
+
+data class Duplicates(val groups: List<DuplicateGroup>, val wasted: Long, val partial: Boolean)
+
 data class MediaFile(val path: String, val size: Long, val modified: Double)
 
 data class MediaList(
@@ -325,6 +339,110 @@ class CloudApi(private val server: () -> Server) {
 
     fun delete(path: String) {
         post("/api/delete", "path" to path)
+    }
+
+    // ---- albums, favorites, cleaning and creator tools
+
+    private fun strings(array: JSONArray?) = if (array == null) emptyList() else List(array.length()) { array.getString(it) }
+
+    private fun lists(o: JSONObject?) =
+        o?.keys()?.asSequence()?.associateWith { strings(o.optJSONArray(it)) }.orEmpty()
+
+    private fun libraryFrom(text: String): Library {
+        val o = JSONObject(text)
+        return Library(strings(o.optJSONArray("favorites")), lists(o.optJSONObject("albums")), lists(o.optJSONObject("picks")))
+    }
+
+    fun library(): Library = libraryFrom(text("/api/library"))
+
+    fun changeLibrary(action: String, paths: List<String> = emptyList(), name: String = "", on: Boolean = true): Library {
+        val body = JSONObject().put("action", action).put("paths", JSONArray(paths)).put("name", name).put("on", on)
+            .toString().toByteArray()
+        val conn = open("/api/library").apply {
+            requestMethod = "POST"
+            doOutput = true
+            setFixedLengthStreamingMode(body.size)
+        }
+        conn.outputStream.use { it.write(body) }
+        return libraryFrom(request(conn) { c -> c.inputStream.bufferedReader().use { it.readText() } })
+    }
+
+    fun picks(): List<String> = strings(JSONArray(text("/api/picks")))
+
+    fun togglePick(path: String): List<String> = strings(JSONArray(post("/api/picks", "path" to path)))
+
+    fun duplicates(): Duplicates {
+        val conn = open("/api/duplicates").apply { readTimeout = 120_000 }
+        val o = JSONObject(request(conn) { c -> c.inputStream.bufferedReader().use { it.readText() } })
+        val groups = o.getJSONArray("groups")
+        return Duplicates(
+            List(groups.length()) {
+                val g = groups.getJSONObject(it)
+                DuplicateGroup(g.getLong("size"), strings(g.getJSONArray("paths")))
+            },
+            o.optLong("wasted"), o.optBoolean("partial")
+        )
+    }
+
+    /** What the camera recorded, as label and value pairs ready to show. */
+    fun details(path: String): List<Pair<String, String>> {
+        val o = JSONObject(text("/api/details", "path" to path))
+        val size = if (o.has("width")) "${o.getInt("width")} × ${o.getInt("height")}" else ""
+        return listOf(
+            "Camera" to o.optString("camera"), "Lens" to o.optString("lens"),
+            "Aperture" to o.optString("aperture"), "Shutter" to o.optString("shutter"),
+            "ISO" to o.optInt("iso").let { if (it > 0) "$it" else "" }, "Focal length" to o.optString("focal"),
+            "Taken" to o.optString("taken"), "Dimensions" to size
+        ).filter { it.second.isNotEmpty() }
+    }
+
+    fun preview(path: String): ByteArray =
+        request(open("/api/preview", "path" to path)) { c -> c.inputStream.use { it.readBytes() } }
+
+    /** Returns how many files were moved into how many day folders. */
+    fun organize(path: String, project: String): Pair<Int, Int> {
+        val o = JSONObject(post("/api/organize", "path" to path, "name" to project))
+        return o.getInt("moved") to o.getInt("folders")
+    }
+
+    /** Sends a whole file in one go. Returns where it was saved, which differs if the name was taken. */
+    fun uploadFile(path: String, file: java.io.File): String {
+        val size = file.length()
+        val conn = open(
+            "/api/upload", *uploadParams(path, java.util.UUID.randomUUID().toString().take(8), file.lastModified() / 1000.0),
+            "offset" to "0", "total" to size.toString()
+        ).apply {
+            doOutput = true
+            requestMethod = "POST"
+            setFixedLengthStreamingMode(size)
+            setRequestProperty("Content-Type", "application/octet-stream")
+        }
+        try {
+            conn.outputStream.use { out -> file.inputStream().use { it.copyTo(out, bufferSize) } }
+            ensureOk(conn)
+            val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            if (!o.optBoolean("complete")) throw IOException("The file did not arrive completely")
+            return o.getString("path")
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /** Removes a file without keeping it in the trash. Only for originals already safely copied. */
+    fun deleteForGood(path: String) {
+        val id = JSONObject(post("/api/delete", "path" to path)).getString("id")
+        erase(id)
+    }
+
+    /** Copies into another folder. A big folder takes a while, so this waits longer than usual. */
+    fun copy(path: String, toFolder: String) {
+        val conn = open("/api/copy", "path" to path, "to" to toFolder).apply {
+            requestMethod = "POST"
+            doOutput = true
+            setFixedLengthStreamingMode(0)
+            readTimeout = 20 * 60_000
+        }
+        request(conn) { it.inputStream.use { body -> body.readBytes() } }
     }
 
     fun trash(): List<TrashItem> = objects(JSONArray(text("/api/trash"))) {

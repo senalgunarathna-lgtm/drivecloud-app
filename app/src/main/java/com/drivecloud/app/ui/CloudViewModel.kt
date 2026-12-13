@@ -1,5 +1,10 @@
 package com.drivecloud.app.ui
 
+import org.json.JSONObject
+import com.drivecloud.app.data.SafeVault
+import com.drivecloud.app.data.Library
+import androidx.compose.runtime.mutableIntStateOf
+import com.drivecloud.app.data.SAFE_FOLDER
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -47,7 +52,9 @@ class ViewerState(val photos: List<Photo>, val start: Int) {
 }
 
 /** A full-screen page shown above the tabs. */
-enum class Page { NONE, SEARCH, TRASH, ACTIVITY, CONNECT }
+enum class SafeState { CHECKING, UNREACHABLE, NEW, LOCKED, OPEN }
+
+enum class Page { NONE, SEARCH, TRASH, ACTIVITY, CONNECT, SAFE, ALBUMS, CLEAN }
 
 class CloudViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -127,6 +134,79 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
     private var sorting: Job? = null
     val recent = mutableStateListOf<String>()
     val selected = mutableStateListOf<String>()
+
+    /** Files copied or cut, waiting to be pasted. */
+    var clipboard by mutableStateOf<List<String>>(emptyList())
+        private set
+    var clipboardIsCut = false
+        private set
+
+    var galleryOpen by mutableStateOf(false)
+
+    var albums by mutableStateOf(Library())
+        private set
+    /** During a review: what this guest has marked. */
+    var myPicks by mutableStateOf<Set<String>>(emptySet())
+        private set
+
+    private fun showLibrary(library: Library) {
+        albums = library
+        favorites.clear()
+        favorites.addAll(library.favorites)
+    }
+
+    fun loadLibrary() {
+        val from = server
+        viewModelScope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) {
+                    if (from.isPass) null to api.picks() else {
+                        // pins made on this phone before they were kept on the drive go up once
+                        val key = "moved-${from.id}-${from.drive}"
+                        val local = readList(listKey("favorites"))
+                        if (!extra.getBoolean(key, false) && local.isNotEmpty()) api.changeLibrary("favorite", local)
+                        extra.edit().putBoolean(key, true).apply()
+                        api.library() to emptyList()
+                    }
+                }
+            }.onSuccess { (library, picks) ->
+                if (from.id != server.id || from.drive != server.drive) return@onSuccess
+                if (library != null) showLibrary(library) else myPicks = picks.toSet()
+            }
+        }
+    }
+
+    fun changeLibrary(done: String, action: String, paths: List<String> = emptyList(), name: String = "") {
+        selected.clear()
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { api.changeLibrary(action, paths, name) } }
+                .onSuccess {
+                    showLibrary(it)
+                    showToast(done)
+                }
+                .onFailure { showToast(it.message ?: "That didn't work") }
+        }
+    }
+
+    fun togglePick(filePath: String) {
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { api.togglePick(filePath) } }
+                .onSuccess { myPicks = it.toSet() }
+                .onFailure { showToast(it.message ?: "Couldn't save your pick") }
+        }
+    }
+
+    fun sortByDate(folder: String, project: String) {
+        viewModelScope.launch {
+            showToast("Sorting…")
+            runCatching { withContext(Dispatchers.IO) { api.organize(folder, project) } }
+                .onSuccess { (moved, folders) -> showToast("Moved $moved files into $folders day folders") }
+                .onFailure { showToast(it.message ?: "That didn't work") }
+            media = null
+            refresh()
+        }
+    }
+
 
     private var toastJob: Job? = null
 
@@ -218,6 +298,7 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
             val info = withContext(Dispatchers.IO) { runCatching { api.info() }.getOrNull() } ?: return@launch
             needsPairing = !info.paired
             if (!info.paired) return@launch
+            loadLibrary()
             val drive = info.drives.firstOrNull { it.id == from.drive }?.id
                 ?: info.drives.firstOrNull()?.id.orEmpty()
             val latest = Servers.find(from.id) ?: return@launch
@@ -230,6 +311,8 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
     /** While the app is open: notices the PC going away and coming back. */
     suspend fun watchConnection() {
         var wasReachable: Boolean? = null  // unknown until the first check
+        // the home screen widget is brought up to date whenever the app is opened
+        withContext(Dispatchers.IO) { runCatching { com.drivecloud.app.DriveWidget.refresh(context) } }
         while (true) {
             delay(20_000)
             val reachable = withContext(Dispatchers.IO) { api.ping() }
@@ -416,10 +499,15 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
     fun join(a: String, b: String): String = if (a.isEmpty()) b else "$a/$b"
 
     fun toggleFavorite(filePath: String) {
-        if (filePath in favorites) favorites.remove(filePath) else favorites.add(filePath)
+        val on = filePath !in favorites
+        if (on) favorites.add(filePath) else favorites.remove(filePath)
         saveList("favorites", favorites.toList())
         val name = filePath.substringAfterLast('/')
-        showToast(if (filePath in favorites) "Pinned $name" else "Unpinned $name")
+        showToast(if (on) "Added $name to favorites" else "Removed $name from favorites")
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { api.changeLibrary("favorite", listOf(filePath), on = on) } }
+                .onSuccess { showLibrary(it) }
+        }
     }
 
     fun toggleSelect(filePath: String) {
@@ -484,8 +572,170 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
     fun delete(paths: List<String>) {
         val items = paths.toList()
         forget(items)
-        manage("Moved to trash") { api -> items.forEach { api.delete(it) } }
+        manage("Moved to trash") { api ->
+            items.forEach { api.delete(it) }
+        }
     }
+
+    // ---- copy, cut and paste
+
+    fun copyToClipboard(paths: List<String>, cut: Boolean) {
+        clipboard = paths.toList()
+        clipboardIsCut = cut
+        selected.clear()
+        showToast("${paths.size} ${if (cut) "cut" else "copied"}. Open a folder and press Paste.")
+    }
+
+    fun clearClipboard() {
+        clipboard = emptyList()
+    }
+
+    fun paste() {
+        val items = clipboard
+        val cut = clipboardIsCut
+        val into = path
+        if (items.isEmpty()) return
+        if (cut) {
+            forget(items)
+            clipboard = emptyList()
+        }
+        manage(if (cut) "Moved here" else "Pasted") { api ->
+            items.forEach { if (cut) api.move(it, into) else api.copy(it, into) }
+        }
+    }
+
+    // ---- the Safe
+
+    var safeState by mutableStateOf(SafeState.CHECKING)
+        private set
+    var safeList by mutableStateOf<List<Entry>>(emptyList())
+        private set
+    /** What the Safe is busy with, or null. One thing at a time. */
+    var safeStatus by mutableStateOf<String?>(null)
+        private set
+    private var safeKey: ByteArray? = null
+    private var safeSettings: JSONObject? = null
+
+    private fun safeId() = "${server.id}-${server.drive}"
+
+    fun safeRemembered() = SafeVault.remembered(context, safeId()) != null
+
+    fun lockSafe() {
+        safeKey = null
+        safeList = emptyList()
+        if (safeState == SafeState.OPEN) safeState = SafeState.LOCKED
+        if (viewer?.current?.startsWith("safe:") == true) viewer = null
+        if (video?.startsWith("safe:") == true) video = null
+        if (pdf?.startsWith("safe:") == true) pdf = null
+        SafeVault.wipe(context)
+    }
+
+    fun checkSafe() {
+        safeState = SafeState.CHECKING
+        viewModelScope.launch {
+            runCatching { withContext(Dispatchers.IO) { SafeVault.settings(context, api) } }
+                .onSuccess {
+                    safeSettings = it
+                    safeState = if (it == null) SafeState.NEW else SafeState.LOCKED
+                }
+                .onFailure { safeState = SafeState.UNREACHABLE }
+        }
+    }
+
+    /** Runs one Safe job, showing what it is doing. */
+    private fun safeJob(done: String?, job: (step: (String) -> Unit) -> Unit) {
+        if (safeStatus != null) {
+            showToast("Wait for the Safe to finish")
+            return
+        }
+        safeStatus = "Working…"
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { job { safeStatus = it } }
+                done?.let(::showToast)
+            } catch (e: Exception) {
+                showToast(e.message ?: "That didn't work")
+            } finally {
+                safeStatus = null
+                if (safeKey != null) safeList = safeFiles()
+                listing.clear()
+                media = null
+                refresh()
+            }
+        }
+    }
+
+    private fun opened(key: ByteArray) {
+        safeKey = key
+        SafeVault.remember(context, safeId(), key)
+        safeState = SafeState.OPEN
+        viewModelScope.launch { safeList = safeFiles() }
+    }
+
+    fun createSafe(password: String) = safeJob("The Safe is ready") {
+        val key = SafeVault.create(context, api, password)
+        safeSettings = SafeVault.settings(context, api)
+        viewModelScope.launch { opened(key) }
+    }
+
+    fun unlockSafe(password: String) = safeJob(null) {
+        val key = safeSettings?.let { settings -> SafeVault.unlock(settings, password) }
+            ?: throw java.io.IOException("Wrong password")
+        viewModelScope.launch { opened(key) }
+    }
+
+    /** After the fingerprint: the key kept in the phone's secure hardware. */
+    fun unlockSafeWithPhone() {
+        val key = SafeVault.remembered(context, safeId())
+        if (key == null) showToast("Type the password once") else opened(key)
+    }
+
+    private suspend fun safeFiles(): List<Entry> = withContext(Dispatchers.IO) {
+        runCatching { api.list(SAFE_FOLDER) }.getOrDefault(emptyList()).filterNot { SafeVault.isHidden(it.name) }
+    }
+
+    /** From the Files screen: encrypt these and take the originals away. */
+    fun moveToSafe(paths: List<String>) {
+        val key = safeKey ?: SafeVault.remembered(context, safeId())
+        if (key == null) {
+            showToast("Open the Safe first, to set or type its password")
+            page = Page.SAFE
+            return
+        }
+        val sizes = entries.associateBy({ pathOf(it) }, { it })
+        val items = paths.filter { sizes[it]?.isDirectory != true }
+        if (items.size < paths.size) showToast("Folders can't go in the Safe; open them and pick files")
+        if (items.isEmpty()) return
+        forget(items)
+        safeJob("Moved to the Safe") { step ->
+            items.forEach { SafeVault.putIn(context, api, key, it, sizes[it]?.size ?: 0, step) }
+            OfflineCache.clearThumbs(context)
+        }
+    }
+
+    fun encryptInPlace(entry: Entry) {
+        val key = safeKey ?: return
+        safeJob("Encrypted") { SafeVault.putIn(context, api, key, "$SAFE_FOLDER/${entry.name}", entry.size, it) }
+    }
+
+    fun openFromSafe(entry: Entry, show: (String) -> Unit) {
+        val key = safeKey ?: return
+        safeJob(null) { step ->
+            val file = SafeVault.open(context, api, key, entry.name, entry.size, step)
+            viewModelScope.launch { show("safe:${file.absolutePath}") }
+        }
+    }
+
+    fun takeOutOfSafe(entry: Entry) {
+        if (!SafeVault.isEncrypted(entry.name)) {
+            safeJob("Moved back to the drive") { api.move("$SAFE_FOLDER/${entry.name}", "") }
+            return
+        }
+        val key = safeKey ?: return
+        safeJob("Moved back to the drive") { SafeVault.takeOut(context, api, key, entry.name, entry.size, it) }
+    }
+
+    fun deleteFromSafe(entry: Entry) = safeJob("Moved to trash") { api.delete("$SAFE_FOLDER/${entry.name}") }
 
     fun restore(id: String, after: () -> Unit) = manage("Restored") {
         it.restore(id)
@@ -508,16 +758,23 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun thumbAt(filePath: String): ByteArray? = withContext(Dispatchers.IO) {
         val from = server
+        if (filePath.startsWith("safe:")) return@withContext runCatching { java.io.File(filePath.removePrefix("safe:")).readBytes() }.getOrNull()
         OfflineCache.thumb(context, from, filePath)
             ?: runCatching { api.thumb(filePath) }.getOrNull()
                 ?.also { OfflineCache.saveThumb(context, from, filePath, it) }
     }
 
     suspend fun fullImageAt(filePath: String): ByteArray? = withContext(Dispatchers.IO) {
-        runCatching { api.view(filePath) }.getOrNull()
+        if (filePath.startsWith("safe:")) return@withContext runCatching { java.io.File(filePath.removePrefix("safe:")).readBytes() }.getOrNull()
+        // Formats a phone can't open itself are turned into a picture by the computer
+        val camera = filePath.substringAfterLast('.').lowercase() in
+            setOf("dng", "arw", "cr2", "cr3", "nef", "orf", "rw2", "raf", "heic", "heif", "tif", "tiff")
+        runCatching { if (camera) api.preview(filePath) else api.view(filePath) }.getOrNull()
     }
 
-    fun mediaUrl(filePath: String) = api.mediaUrl(filePath)
+    fun mediaUrl(filePath: String) =
+        if (filePath.startsWith("safe:")) android.net.Uri.fromFile(java.io.File(filePath.removePrefix("safe:"))).toString()
+        else api.mediaUrl(filePath)
 
     fun mediaHeaders() = api.headers()
 
@@ -528,7 +785,9 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
         return server.isPass
     }
 
-    fun download(filePath: String, dest: DownloadDest = prefs.downloadDest) = if (watchOnly()) Unit else
+    fun download(filePath: String, dest: DownloadDest = prefs.downloadDest) =
+        if (filePath.startsWith("safe:")) showToast("Move it out of the Safe first")
+        else if (watchOnly()) Unit else
         Transfers.download(context, filePath, dest)
 
     fun downloadSelected(dest: DownloadDest = prefs.downloadDest) {

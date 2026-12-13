@@ -12,15 +12,17 @@ android {
         applicationId = "com.drivecloud.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "3.2"
+        versionCode = 7
+        versionName = "3.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Unused code and resources are left out, which makes the download far smaller
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -55,8 +57,6 @@ dependencies {
 
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)
-    implementation(libs.firebase.firestore)
-    implementation(libs.firebase.messaging)
     implementation(libs.play.services.auth)
     implementation(libs.work.runtime)
     implementation(libs.media3.exoplayer)
