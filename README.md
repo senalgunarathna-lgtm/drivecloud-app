@@ -17,6 +17,9 @@ Phone storage full? Paying every month for cloud space? Drive Cloud lets your ph
 | **Find photos by what is in them** | Search "dog" or "beach". Photos are sorted on your own computer, with no AI service. |
 | **Watch and read** | Open videos and PDFs without downloading them first. |
 | **Share with a friend** | Read-only access to one drive or folder, which you can remove at any time. |
+| **Watch passes** | A friend anywhere watches a drive or folder for a set time, with a QR code. No Tailscale needed on their side. |
+| **Free up your phone** | Remove backed-up photos and videos, only after the drive shows the same file. |
+| **Stay up to date** | The apps tell you when a new version is on GitHub. |
 | **See your storage** | What is taking up space, and the biggest files. |
 | **Stay safe** | Pairing codes, a trash for deleted files, activity history and app lock. |
 | **Make it yours** | Accent colors, light and dark themes, animation and haptic settings. |
@@ -43,6 +46,16 @@ On the computer (Mac shown):
 
 The computer has to be on and awake, with the drive plugged in, for the phone to reach it.
 
+### Watch passes
+
+On the computer, open **Phones**, press **Watch pass**, choose a drive or folder and a time. The first time, it asks to download Cloudflare's free `cloudflared` program. Your friend opens **Connect a PC** in the app and scans the code.
+
+While a pass is open, the computer can be reached through a temporary public address. That address only lets a guest list and watch what you chose, and it closes when the time is up. Films play at full quality if both internet connections are fast enough (4K needs roughly 25 to 80 Mbit/s).
+
+### Privacy
+
+To count users, the apps send a random number, the platform and the country to the project's Firebase database. You can switch this off in the app.
+
 ### Requirements
 
 - Android 10 or newer
@@ -59,6 +72,12 @@ The computer has to be on and awake, with the drive plugged in, for the phone to
 | Mac app | `mac-app/` | `bash build_mac.sh` on a Mac |
 
 Server tests: `python windows-app/test_server.py`
+
+### Live user count and short codes (for the project owner)
+
+1. In the [Firebase console](https://console.firebase.google.com), open **Realtime Database** and create a database.
+2. Paste `firebase-rules.json` into its **Rules** tab and publish.
+3. Put the database address in `docs/config.json` and push. The apps and the website pick it up without an update.
 
 ## Credits
 

@@ -337,7 +337,6 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
         val existing = Servers.all.firstOrNull { it.url == address }
             ?: Servers.all.firstOrNull { it.id == "default" && it.token.isEmpty() }
         val draft = Server(id = existing?.id ?: Servers.newId(), name = existing?.name ?: "PC", url = address)
-        val own = existing
         return try {
             val paired = withContext(Dispatchers.IO) {
                 CloudApi { draft }.pair(code.filter(Char::isDigit), "${Build.MANUFACTURER} ${Build.MODEL}")
