@@ -21,6 +21,7 @@ struct RootView: View {
     @EnvironmentObject private var backend: Backend
     @State private var page = Page.share
     @State private var inviting = false
+    @State private var passing = false
     @Namespace private var pill
 
     var body: some View {
@@ -30,7 +31,7 @@ struct RootView: View {
                 header
                 switch page {
                 case .share: ShareView()
-                case .phones: PhonesView(inviting: $inviting)
+                case .phones: PhonesView(inviting: $inviting, passing: $passing)
                 case .activity: ActivityView()
                 }
             }
@@ -46,6 +47,7 @@ struct RootView: View {
         }
         .sheet(item: $backend.code) { code in CodeSheet(code: code) }
         .sheet(isPresented: $inviting) { InviteSheet() }
+        .sheet(isPresented: $passing) { PassSheet() }
         .alert("Drive Cloud", isPresented: Binding(
             get: { backend.problem != nil },
             set: { if !$0 { backend.problem = nil } }
@@ -64,6 +66,14 @@ struct RootView: View {
                     .fill(backend.state.running ? Color.dcGood : Color.secondary)
                     .frame(width: 8, height: 8)
                 Text(sharing).foregroundStyle(.secondary)
+                Spacer()
+                if let online = backend.state.online {
+                    Text("\(online) online").font(.caption).foregroundStyle(Color.dcGood)
+                }
+            }
+            if let update = backend.state.update, let page = URL(string: update.page) {
+                Link("Version \(update.version) is ready. Download it", destination: page)
+                    .font(.callout)
             }
         }
         .padding(.top, 14)
@@ -166,6 +176,10 @@ struct ShareView: View {
                 set: { login.set($0) }
             ))
             .onAppear { login.refresh() }
+            Toggle("Count me in the anonymous user total (a random number and country)", isOn: Binding(
+                get: { backend.state.shareUsage },
+                set: { backend.send(["cmd": "set_usage", "value": $0]) }
+            ))
             Button {
                 backend.send(["cmd": "toggle"])
             } label: {
@@ -219,6 +233,7 @@ struct ShareView: View {
 struct PhonesView: View {
     @EnvironmentObject private var backend: Backend
     @Binding var inviting: Bool
+    @Binding var passing: Bool
     @State private var removing: DeviceInfo?
     @State private var allowing: DeviceInfo?
     @State private var openingUp = false
@@ -231,6 +246,11 @@ struct PhonesView: View {
                     .tint(Color.dcAccent)
                 Button("Invite a friend") { inviting = true }
                     .glassButton()
+                Button("Watch pass") {
+                    backend.passStep = .choosing
+                    passing = true
+                }
+                .glassButton()
             }
             .controlSize(.large)
 
@@ -244,6 +264,24 @@ struct PhonesView: View {
                     }
                 }
             ))
+
+            if !backend.state.passes.isEmpty {
+                Card {
+                    HStack {
+                        Text("Watching now").foregroundStyle(.secondary)
+                        Spacer()
+                        Button("End all") { backend.send(["cmd": "end_passes"]) }.glassButton()
+                    }
+                    ForEach(backend.state.passes) { guest in
+                        HStack {
+                            Text(guest.name)
+                            Spacer()
+                            Text(clockText(guest.secondsLeft)).font(.system(.caption, design: .monospaced))
+                            Button("End") { backend.send(["cmd": "remove", "id": guest.id]) }.glassButton()
+                        }
+                    }
+                }
+            }
 
             Text("Phones with access").font(.caption).foregroundStyle(.secondary)
             ScrollView {
@@ -364,14 +402,16 @@ struct CodeSheet: View {
         .frame(width: 380)
     }
 
-    private func qr(_ text: String) -> NSImage? {
+    private func qr(_ text: String) -> NSImage? { qrImage(text) }
+}
+
+func qrImage(_ text: String) -> NSImage? {
         let filter = CIFilter.qrCodeGenerator()
         filter.message = Data(text.utf8)
         filter.correctionLevel = "M"
         guard let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
               let image = CIContext().createCGImage(output, from: output.extent) else { return nil }
         return NSImage(cgImage: image, size: NSSize(width: output.extent.width, height: output.extent.height))
-    }
 }
 
 struct InviteSheet: View {

@@ -1,5 +1,8 @@
 package com.drivecloud.app.ui
 
+import com.drivecloud.app.ui.components.DeleteAfterBackupEffect
+import com.drivecloud.app.data.Online
+import kotlinx.coroutines.delay
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExperimentalSharedTransitionApi
@@ -90,6 +93,23 @@ fun DriveCloudApp(vm: CloudViewModel) {
 @Composable
 private fun DriveCloudScreen(vm: CloudViewModel) {
     val tab = vm.tab
+
+    // While the app is open: the live count, new versions, and the end of a watch pass
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        Online.checkForUpdate(context)
+        while (true) {
+            Online.beat(context)
+            delay(60_000)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.endPassIfOver()
+            delay(1_000)
+        }
+    }
+    DeleteAfterBackupEffect()
     val feel = rememberFeel()
     val startCount = remember { vm.doneCount }
 
@@ -105,7 +125,6 @@ private fun DriveCloudScreen(vm: CloudViewModel) {
     }
 
     // Transfers show their progress as a notification, which Android 13 asks about
-    val context = LocalContext.current
     val askNotify = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
     val busy = vm.transfers.any { it.active }
     val alerts = vm.prefs.connectAlerts && vm.server.token.isNotEmpty()
@@ -157,9 +176,9 @@ private fun DriveCloudScreen(vm: CloudViewModel) {
                 ) { current ->
                     when (current) {
                         0 -> FilesScreen(vm)
-                        1 -> SmartScreen(vm)
+                        1 -> if (vm.server.isPass) NotWithAPass() else SmartScreen(vm)
                         2 -> TransfersScreen(vm)
-                        3 -> StorageScreen(vm)
+                        3 -> if (vm.server.isPass) NotWithAPass() else StorageScreen(vm)
                         else -> SettingsScreen(vm)
                     }
                 }
@@ -259,5 +278,16 @@ private fun DriveCloudScreen(vm: CloudViewModel) {
                 BackupOffer(vm)
             }
         }
+    }
+}
+
+/** A watch pass shows one drive or folder and nothing else. */
+@Composable
+private fun NotWithAPass() {
+    androidx.compose.foundation.layout.Box(
+        androidx.compose.ui.Modifier.fillMaxSize(),
+        contentAlignment = androidx.compose.ui.Alignment.Center
+    ) {
+        androidx.compose.material3.Text("Not part of a watch pass", color = com.drivecloud.app.ui.theme.Muted)
     }
 }

@@ -14,6 +14,7 @@ import time
 from collections import deque
 from ctypes import wintypes
 
+import drivecloud_online as online
 from drivecloud_app import App, asset_path
 from drivecloud_server import CREATE_NO_WINDOW
 
@@ -109,9 +110,17 @@ class Api:
             reply["seq"] = app.line_count
         return reply
 
+    def install_update(self):
+        try:
+            online.install_windows_update()
+        except (OSError, ValueError, KeyError) as e:
+            return {"error": str(e)}
+        threading.Thread(target=lambda: (time.sleep(1), self._app.quit_app()), daemon=True).start()
+        return {}
+
     def send(self, message):
         reply = self._app.handle(dict(message))
-        if reply and reply["type"] == "code":
+        if reply and reply["type"] in ("code", "pass"):
             reply["qr"] = qr_rows(reply["link"])
         return reply
 
@@ -254,6 +263,7 @@ class GlassApp(App):
 
         def started():
             self.start_tray()
+            self.start_online()
             for job in (self.monitor, self.watch_addresses):
                 threading.Thread(target=job, daemon=True).start()
             threading.Thread(target=self.wait_for_second_start, args=(asked,), daemon=True).start()
@@ -262,3 +272,4 @@ class GlassApp(App):
         webview.start(started, gui="edgechromium")
         self.quitting = True
         self.stop_server("app closed")
+        self.close_online()

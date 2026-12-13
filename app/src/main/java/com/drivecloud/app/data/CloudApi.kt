@@ -158,7 +158,11 @@ class CloudApi(private val server: () -> Server) {
             conn.outputStream.use { it.write(body) }
             ensureOk(conn)
             val o = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-            server().copy(name = o.optString("name", "PC"), token = o.getString("token"), role = o.getString("role"))
+            val left = o.optLong("secondsLeft")
+            server().copy(
+                name = o.optString("name", "PC"), token = o.getString("token"), role = o.getString("role"),
+                expiresAt = if (left > 0) System.currentTimeMillis() + left * 1000 else 0
+            )
         } finally {
             conn.disconnect()
         }
@@ -232,9 +236,11 @@ class CloudApi(private val server: () -> Server) {
         offset: Long,
         openOutput: (append: Boolean) -> OutputStream,
         isCancelled: () -> Boolean,
-        onProgress: (done: Long, total: Long) -> Unit
+        onProgress: (done: Long, total: Long) -> Unit,
+        viewing: Boolean = false  // shown on screen, not kept: allowed with a watch pass
     ) {
-        val conn = open("/api/download", "path" to path)
+        val conn = if (viewing) open("/api/download", "path" to path, "purpose" to "view")
+        else open("/api/download", "path" to path)
         if (offset > 0) conn.setRequestProperty("Range", "bytes=$offset-")
         try {
             val code = conn.responseCode

@@ -17,6 +17,7 @@ import threading
 import time
 from urllib.parse import urlencode
 
+import drivecloud_online as online
 from drivecloud_server import (PORT, DriveServer, Store, drive_label, drive_present, lan_ip,
                                list_drives, tailscale_ip, tell_phones)
 
@@ -48,6 +49,11 @@ def ago(seconds: float) -> str:
 
 
 class App:
+    # Set by start_online(); a copy without them (the tests, the plain window) simply does without
+    presence = None
+    tunnel = None
+    update = None
+
     def __init__(self):
         self.store = Store()
         self.server: DriveServer | None = None
@@ -62,6 +68,74 @@ class App:
         self.shown_devices = None
         self.shown_drives = None
         self.activity_stamp = None
+
+    # -- the parts that use the internet
+    def start_online(self) -> None:
+        self.presence = online.Presence(self.store.dir, lambda: bool(self.store.cfg.get("share_usage", True)))
+        self.presence.start()
+        self.tunnel = online.Tunnel(self.store.dir)
+        self.short_codes: list[str] = []
+
+        def look_for_updates():
+            while not self.quitting:
+                self.update = online.newer_release()
+                time.sleep(6 * 3600)
+
+        threading.Thread(target=look_for_updates, daemon=True).start()
+
+    def close_online(self) -> None:
+        if self.tunnel:
+            self.tunnel.stop()
+        if self.presence:
+            self.presence.leave()
+
+    def end_link(self) -> None:
+        """Takes the public link down."""
+        if self.server:
+            self.server.close_guest_door()
+        if self.tunnel:
+            self.tunnel.stop()
+            for code in self.short_codes:
+                online.withdraw_pass(code)
+            self.short_codes.clear()
+
+    def tend_passes(self) -> None:
+        for guest in self.store.end_passes():
+            self.log(f"Watch time is over for {guest['name']}")
+        if self.tunnel and self.server and self.server.guest_httpd and not self.store.guest_waiting():
+            self.end_link()
+            self.log("Public link closed")
+
+    def make_pass(self, drive: str, folder: str, minutes: int) -> dict:
+        if not self.tunnel:
+            return {"type": "problem", "text": "Watch passes are not available in this window."}
+        if not self.server:
+            self.start_server(manual=True)
+        if not self.server:
+            return {"type": "problem", "text": "Tick a connected drive first, then try again."}
+        if drive not in self.connected_drives():
+            return {"type": "problem", "text": "That drive is not connected."}
+        if not self.tunnel.program():
+            return {"type": "need_tunnel", "size": self.tunnel.size()}
+        try:
+            url = self.tunnel.start(self.server.open_guest_door())
+        except OSError as e:
+            self.end_link()
+            return {"type": "problem", "text": str(e)}
+        pin = self.store.new_code("guest", drive, folder, minutes)
+        short = online.publish_pass(url, pin, 600)
+        if short:
+            self.short_codes.append(short)
+        self.log(f"Watch pass created for {minutes} minutes; public link open")
+        return {"type": "pass", "code": pin, "short": short, "url": url, "minutes": minutes,
+                "link": "drivecloud://pair?" + urlencode({"url": url, "code": pin}),
+                "expires": time.time() + 600}
+
+    def watching(self) -> list[dict]:
+        now = time.time()
+        return [{"id": d["id"], "name": d["name"], "drive": d["drive"], "folder": d["folder"],
+                 "secondsLeft": int(d["expires"] - now)}
+                for d in self.store.devices() if d.get("expires", 0) > now]
 
     # -- what the Mac window and the glass window both use
     def state(self) -> dict:
@@ -82,7 +156,13 @@ class App:
             "requirePairing": bool(self.store.cfg["require_pairing"]),
             "drives": drives,
             "devices": [{"id": d["id"], "name": d["name"], "role": d["role"], "drive": d["drive"],
-                         "folder": d["folder"], "seen": d.get("seen", 0)} for d in self.store.devices()],
+                         "folder": d["folder"], "seen": d.get("seen", 0)}
+                        for d in self.store.devices() if not d.get("expires")],
+            "passes": self.watching(),
+            "version": online.APP_VERSION,
+            "online": self.presence.online if self.presence else None,
+            "shareUsage": bool(self.store.cfg.get("share_usage", True)),
+            "update": self.update,
             "activity": [{"time": a["time"], "device": a["device"], "action": a["action"], "path": a["path"]}
                          for a in self.store.activity(200)],
         }
@@ -103,13 +183,31 @@ class App:
                 self.store.cfg["drives"] = [str(d) for d in message["drives"]]
                 self.store.save()
             self.drives_changed()
-        elif cmd in ("set_auto", "set_require"):
-            key = "auto_start" if cmd == "set_auto" else "require_pairing"
+        elif cmd in ("set_auto", "set_require", "set_usage"):
+            key = {"set_auto": "auto_start", "set_require": "require_pairing", "set_usage": "share_usage"}[cmd]
             with self.store.lock:
                 self.store.cfg[key] = bool(message["value"])
                 self.store.save()
         elif cmd == "code":
             return self.make_code(message.get("role", "owner"), message.get("drive", ""), message.get("folder", ""))
+        elif cmd == "pass":
+            return self.make_pass(str(message.get("drive", "")), str(message.get("folder", "")),
+                                  int(message.get("minutes", 60)))
+        elif cmd == "get_tunnel" and self.tunnel:
+            try:
+                self.log("Downloading Cloudflare's tunnel program...")
+                self.tunnel.install()
+                self.log("Downloaded and checked")
+            except (OSError, ValueError, KeyError) as e:
+                return {"type": "problem", "text": f"Could not download it: {e}"}
+            return {"type": "tunnel_ready"}
+        elif cmd == "end_passes":
+            with self.store.lock:
+                self.store.pending = {c: p for c, p in self.store.pending.items() if p["role"] != "guest"}
+                for guest in self.watching():
+                    self.store.remove_device(guest["id"])
+            self.end_link()
+            self.log("All watch passes ended")
         elif cmd == "remove":
             name = next((d["name"] for d in self.store.devices() if d["id"] == message["id"]), "a phone")
             self.store.remove_device(message["id"])
@@ -175,6 +273,8 @@ class App:
         with self.lock:
             server, self.server = self.server, None
         if server:
+            if self.tunnel:
+                self.tunnel.stop()
             server.stop()
             self.log("Server stopped" + (f" ({reason})" if reason else ""))
 
@@ -201,6 +301,10 @@ class App:
                 self.manual_stop = False
                 self.stop_server("no shared drive connected")
             before = now
+            try:
+                self.tend_passes()
+            except OSError as e:
+                self.log(f"Could not tidy up watch passes: {e}")
             time.sleep(2)
 
     def load_addresses(self) -> None:

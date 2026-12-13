@@ -5,6 +5,7 @@
 
 package com.drivecloud.app.ui.screens
 
+import kotlinx.coroutines.delay
 import android.text.format.DateUtils
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.*
@@ -306,7 +307,11 @@ private fun Header(vm: CloudViewModel) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     (if (vm.online) "Online" else "Offline") + " · ${vm.server.name}" +
-                        if (vm.server.canWrite) "" else " · read-only",
+                        when {
+                            vm.server.isPass -> " · " + timeLeft(vm.server.expiresAt)
+                            vm.server.canWrite -> ""
+                            else -> " · read-only"
+                        },
                     color = Muted,
                     fontSize = 13.sp,
                     maxLines = 1,
@@ -338,6 +343,22 @@ private fun Header(vm: CloudViewModel) {
             }
         }
     }
+}
+
+/** How long a watch pass has left, counting down each second. */
+@Composable
+private fun timeLeft(endsAt: Long): String {
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(endsAt) {
+        while (true) {
+            now = System.currentTimeMillis()
+            delay(1_000)
+        }
+    }
+    val seconds = ((endsAt - now) / 1000).coerceAtLeast(0)
+    val hours = seconds / 3600
+    val rest = "%d:%02d".format(seconds % 3600 / 60, seconds % 60)
+    return if (hours > 0) "$hours h ${seconds % 3600 / 60} min left" else "$rest left"
 }
 
 /** A round button dressed like the dock, which squeezes when pressed. */

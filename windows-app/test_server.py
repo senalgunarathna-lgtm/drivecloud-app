@@ -173,6 +173,58 @@ class ServerTest(unittest.TestCase):
         finally:
             s.subprocess.run, s.socket.socket = real_run, real_socket
 
+    def test_04e_watch_pass_is_locked_to_watching(self):
+        self.server.guest_port = PORT + 7
+        door = self.server.open_guest_door()
+
+        def guest(route, token=None, method="GET", body=None, **params):
+            url = f"http://127.0.0.1:{door}{route}"
+            if params:
+                url += "?" + urllib.parse.urlencode(params)
+            headers = {"Authorization": "Bearer " + token} if token else {}
+            if method == "POST" and body is None:
+                body = b""
+            try:
+                with urllib.request.urlopen(urllib.request.Request(url, data=body, headers=headers,
+                                                                    method=method), timeout=20) as r:
+                    return r.status, r.read()
+            except urllib.error.HTTPError as e:
+                return e.code, e.read()
+
+        try:
+            # A household code does not work on the public door, and neither does a household token
+            own = self.store.new_code("owner")
+            self.assertEqual(guest("/api/pair", method="POST",
+                                   body=json.dumps({"code": own, "name": "x"}).encode())[0], 403)
+            self.assertEqual(guest("/api/list", self.owner)[0], 401)
+            self.assertEqual(guest("/api/list", self.friend)[0], 401)
+
+            pin = self.store.new_code("guest", "T:", "Photos", minutes=5)
+            status, body = guest("/api/pair", method="POST", body=json.dumps({"code": pin, "name": "Guest"}).encode())
+            self.assertEqual(status, 200, body)
+            reply = json.loads(body)
+            self.assertEqual(reply["role"], "guest")
+            self.assertTrue(0 < reply["secondsLeft"] <= 300)
+            token = reply["token"]
+            self.assertEqual([e["name"] for e in json.loads(guest("/api/list", token)[1])], ["big.png"])
+            self.assertEqual(guest("/api/download", token, path="big.png", purpose="view")[0], 200)
+            self.assertEqual(guest("/api/download", token, path="big.png")[0], 403)
+            self.assertEqual(guest("/api/download", token, path="../hello.txt", purpose="view")[0], 400)
+            for route in ("/api/search", "/api/smart", "/api/media", "/api/stats", "/api/activity", "/api/trash"):
+                self.assertEqual(guest(route, token)[0], 404, route)
+            for route in ("/api/upload", "/api/delete", "/api/rename", "/api/folder", "/api/move"):
+                self.assertEqual(guest(route, token, method="POST", path="big.png")[0], 404, route)
+
+            # Time up: the same token is worth nothing, on either door
+            for d in self.store.cfg["devices"]:
+                if d["role"] == "guest":
+                    d["expires"] = 1
+            self.assertEqual(guest("/api/list", token)[0], 401)
+            self.assertEqual(self.call("/api/list", token)[0], 401)
+            self.assertFalse(self.store.guest_waiting())
+        finally:
+            self.server.close_guest_door()
+
     def test_05_friend_is_read_only_and_boxed_in(self):
         self.assertEqual(self.names(self.friend), ["big.png"])
         self.assertEqual(self.call("/api/search", self.friend, q="secret")[1].count(b"secret.txt"), 0)

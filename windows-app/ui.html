@@ -131,6 +131,12 @@ nav button.active svg { transform: translateY(-1px) scale(1.14); }
 select { font: inherit; color: var(--text); background: #1d353d; border: 0; border-radius: 12px; padding: 8px 10px; width: 100%; }
 .ring circle { fill: none; stroke-width: 5; stroke-linecap: round; transition: stroke-dashoffset .9s linear; }
 
+.update { display: flex; align-items: center; gap: 12px; margin: 0 0 10px; padding: 10px 16px; animation: page .4s var(--ease); }
+.pill { margin-left: auto; padding: 2px 10px; border-radius: 12px; background: rgba(95,211,164,.16); color: var(--good); font-size: 12px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.chips .btn.on { background: var(--accent); color: #0b191d; font-weight: 600; }
+.wide-code { font-size: 26px; letter-spacing: 2px; }
+
 #toast { position: fixed; left: 50%; bottom: 96px; transform: translate(-50%, 20px); padding: 9px 18px; border-radius: 22px; background: rgba(40,66,75,.95); opacity: 0; pointer-events: none; transition: opacity .3s, transform .4s var(--spring); z-index: 6; white-space: nowrap; }
 #toast.show { opacity: 1; transform: translate(-50%, 0); }
 
@@ -143,8 +149,12 @@ select { font: inherit; color: var(--text); background: #1d353d; border: 0; bord
 <div id="app">
   <header>
     <h1>Drive Cloud</h1>
-    <div class="status"><span class="dot" id="dot"></span><span id="sharing">Starting…</span></div>
+    <div class="status"><span class="dot" id="dot"></span><span id="sharing">Starting…</span><span class="pill" id="online" hidden></span></div>
   </header>
+  <div class="glass update" id="update" hidden>
+    <span class="grow" id="updateText"></span>
+    <button class="btn primary" id="updateButton">Update now</button>
+  </div>
 
   <main>
     <section class="page show" id="share">
@@ -175,6 +185,8 @@ select { font: inherit; color: var(--text); background: #1d353d; border: 0; bord
           <button class="btn small" id="signIn">Sign in another account</button>
         </div>
         <div id="accounts"></div>
+        <button class="check" id="usage" role="checkbox"><span class="box"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Count me in the anonymous user total (a random number and country)</button>
+        <div class="small muted" id="version"></div>
         <div class="small muted" id="accountNote">The PC can only be on one account at a time. Your phones need to be on the same one.</div>
       </div>
 
@@ -188,6 +200,11 @@ select { font: inherit; color: var(--text); background: #1d353d; border: 0; bord
       <div class="row">
         <button class="btn primary" id="pair">Pair my phone</button>
         <button class="btn" id="invite">Invite a friend</button>
+        <button class="btn" id="watchPass">Watch pass</button>
+      </div>
+      <div class="glass card" id="passCard" hidden>
+        <div class="row"><span class="label grow">Watching now</span><button class="btn danger" id="endPasses">End all</button></div>
+        <div id="passes"></div>
       </div>
       <div class="glass card">
         <button class="check" id="require" role="checkbox"><span class="box"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Only paired phones can connect (recommended)</button>
@@ -246,14 +263,36 @@ function toast(text) {
 
 async function send(message) {
   const reply = await api.send(message);
-  if (reply && reply.type === "problem") toast(reply.text);
+  if (reply && reply.type === "problem") { closeDialog(); toast(reply.text); }
   if (reply && reply.type === "code") showCode(reply);
+  if (reply && reply.type === "pass") showPass(reply);
+  if (reply && reply.type === "need_tunnel") askForTunnel(reply.size, message);
   await refresh();
 }
 
 // ---- drawing what the program reports
+const clock = seconds => {
+  const h = Math.floor(seconds / 3600), m = Math.floor(seconds % 3600 / 60);
+  return h ? h + " h " + String(m).padStart(2, "0") + " min" : m + ":" + String(seconds % 60).padStart(2, "0");
+};
+
 function draw() {
   const s = state;
+  $("online").hidden = s.online === null;
+  $("online").textContent = s.online + (s.online === 1 ? " user online" : " users online");
+  $("update").hidden = !s.update;
+  if (s.update) $("updateText").textContent = "Version " + s.update.version + " is ready";
+  $("usage").setAttribute("aria-checked", s.shareUsage);
+  $("version").textContent = "Drive Cloud " + s.version;
+  $("passCard").hidden = !s.passes.length;
+  $("passes").replaceChildren(...s.passes.map(p => {
+    const row = el("div", "row");
+    row.style.padding = "3px 0";
+    row.append(el("span", "grow", p.name + " · " + p.drive + (p.folder ? "\\" + p.folder.replaceAll("/", "\\") : "")),
+               el("span", "mono small", clock(p.secondsLeft)),
+               button("End", "danger", () => send({cmd: "remove", id: p.id})));
+    return row;
+  }));
   const shared = s.drives.filter(d => d.ticked && d.present).map(d => d.label);
   $("dot").classList.toggle("on", s.running);
   $("sharing").textContent = s.running ? "Sharing " + shared.join(", ") : "Not sharing";
@@ -470,6 +509,78 @@ async function inviteFriend() {
     })));
 }
 
+// ---- watch passes
+function watchPass() {
+  const connected = state.drives.filter(d => d.ticked && d.present);
+  if (!connected.length) return toast("Tick and connect a drive first.");
+  const select = el("select");
+  for (const d of connected) {
+    const option = el("option", "", d.label);
+    option.value = d.key;
+    select.append(option);
+  }
+  let folder = "", minutes = 120;
+  const chosen = el("span", "grow", "Whole drive");
+  select.addEventListener("change", () => { folder = ""; chosen.textContent = "Whole drive"; });
+  const row = el("div", "row");
+  row.append(chosen, button("Choose folder", "", async () => {
+    const answer = await api.choose_folder(select.value);
+    if (!answer) return;
+    if (answer.error) return toast(answer.error);
+    folder = answer.folder;
+    chosen.textContent = folder || "Whole drive";
+  }));
+  const chips = el("div", "chips");
+  for (const [label, value] of [["30 min", 30], ["2 hours", 120], ["3 hours", 180], ["12 hours", 720]]) {
+    const chip = button(label, value === minutes ? "on" : "", () => {
+      minutes = value;
+      chips.querySelectorAll(".btn").forEach(b => b.classList.toggle("on", b === chip));
+    });
+    chips.append(chip);
+  }
+  openDialog("", el("h2", "", "Watch pass"),
+    el("div", "muted", "A friend anywhere can watch what is in this drive or folder. They cannot change anything, and it stops when the time is up."),
+    select, row, el("div", "small muted", "Watch time, counted from when they join"), chips,
+    buttons(button("Cancel", "", closeDialog), button("Create pass", "primary", () => {
+      openDialog("center", el("h2", "", "Creating the link…"), el("div", "muted", "This takes a few seconds."));
+      send({cmd: "pass", drive: select.value, folder, minutes});
+    })));
+}
+
+function askForTunnel(size, again) {
+  const mb = size ? " (" + Math.round(size / 1048576) + " MB)" : "";
+  openDialog("", el("h2", "", "One download needed"),
+    el("div", "muted", "Watch passes use Cloudflare's free tunnel program, cloudflared" + mb + ". It is downloaded from Cloudflare's official GitHub page and checked before use. While a pass is open, your computer can be reached through a temporary public address, only for watching."),
+    buttons(button("Cancel", "", closeDialog), button("Download", "primary", async () => {
+      openDialog("center", el("h2", "", "Downloading…"), el("div", "muted", "A minute or so, depending on your internet."));
+      const reply = await api.send({cmd: "get_tunnel"});
+      if (reply && reply.type === "tunnel_ready") return send(again);
+      closeDialog();
+      toast(reply && reply.text ? reply.text : "Could not download it");
+    })));
+}
+
+function showPass(p) {
+  const left = el("div", "small muted");
+  const nodes = [el("h2", "", "Watch pass"),
+    el("div", "muted", "Your friend opens Drive Cloud, taps “Watch a friend's drive” and scans this.")];
+  if (p.qr) nodes.push(qrPicture(p.qr));
+  if (p.short) nodes.push(el("div", "small muted", "Or they type this code"),
+                          el("div", "code wide-code", p.short.slice(0, 4) + " " + p.short.slice(4)));
+  else nodes.push(el("div", "small muted", "Or send them this address and code"),
+                  el("div", "mono address", p.url), el("div", "code", p.code.slice(0, 3) + " " + p.code.slice(3)));
+  nodes.push(left, buttons(button("Copy link", "", () => navigator.clipboard.writeText(p.link).then(() => toast("Link copied"), () => toast("Could not copy"))),
+                           button("Done", "primary", closeDialog)));
+  openDialog("center", ...nodes);
+  clearInterval(ticker);
+  const tick = () => {
+    const seconds = Math.max(0, Math.round(p.expires - Date.now() / 1000));
+    left.textContent = seconds ? "They have " + clock(seconds) + " to join, then " + p.minutes + " minutes to watch" : "This code has expired";
+  };
+  tick();
+  ticker = setInterval(tick, 1000);
+}
+
 // ---- wiring
 const pages = ["share", "phones", "activity"];
 document.querySelectorAll("nav button").forEach(b => b.addEventListener("click", () => {
@@ -490,6 +601,15 @@ $("signIn").addEventListener("click", async () => {
   toast(reply && reply.error ? reply.error : "Sign in in the browser window");
 });
 $("invite").addEventListener("click", inviteFriend);
+$("watchPass").addEventListener("click", watchPass);
+$("endPasses").addEventListener("click", () => confirmBox("End all watch passes?",
+  "Everyone watching is disconnected and the public link closes.", "End all", "danger", () => send({cmd: "end_passes"})));
+$("usage").addEventListener("click", () => send({cmd: "set_usage", value: !state.shareUsage}));
+$("updateButton").addEventListener("click", async () => {
+  $("updateButton").textContent = "Downloading…";
+  const reply = await api.install_update();
+  if (reply && reply.error) { toast(reply.error); $("updateButton").textContent = "Update now"; }
+});
 $("require").addEventListener("click", () => {
   if (!state.requirePairing) return send({cmd: "set_require", value: true});
   confirmBox("Turn pairing off?",

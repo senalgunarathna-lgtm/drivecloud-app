@@ -19,10 +19,14 @@ data class Server(
     val token: String = "",
     val role: String = "owner",
     val drive: String = "",
-    val drives: List<Drive> = emptyList()
+    val drives: List<Drive> = emptyList(),
+    /** For a watch pass: when it ends, in milliseconds. 0 means it does not end. */
+    val expiresAt: Long = 0
 ) {
     /** False for a friend who was invited with read-only access. */
     val canWrite: Boolean get() = role == "owner"
+    /** True when this is someone else's drive, open for a limited time, to watch only. */
+    val isPass: Boolean get() = role == "guest"
 }
 
 /** The saved PCs and which one is in use. */
@@ -93,7 +97,7 @@ object Servers {
 
     private fun toJson(s: Server) = JSONObject()
         .put("id", s.id).put("name", s.name).put("url", s.url).put("token", s.token)
-        .put("role", s.role).put("drive", s.drive)
+        .put("role", s.role).put("drive", s.drive).put("expiresAt", s.expiresAt)
         .put("drives", JSONArray().also { a ->
             s.drives.forEach { a.put(JSONObject().put("id", it.id).put("label", it.label)) }
         })
@@ -107,6 +111,7 @@ object Servers {
             token = o.optString("token"),
             role = o.optString("role", "owner"),
             drive = o.optString("drive"),
+            expiresAt = o.optLong("expiresAt"),
             drives = List(drives.length()) {
                 drives.getJSONObject(it).let { d -> Drive(d.getString("id"), d.getString("label")) }
             }

@@ -293,6 +293,34 @@ fun ConnectPage(vm: CloudViewModel) {
                 Spacer(Modifier.width(10.dp))
                 Text("Scan QR code", fontWeight = FontWeight.SemiBold)
             }
+            // A friend's watch pass: eight letters, no address to type
+            var passCode by remember { mutableStateOf("") }
+            OutlinedTextField(
+                value = passCode,
+                onValueChange = { passCode = it.uppercase().filter(Char::isLetterOrDigit).take(8) },
+                label = { Text("Watch a friend's drive: 8-letter code") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (passCode.length == 8) {
+                Button(
+                    onClick = {
+                        busy = true
+                        error = null
+                        scope.launch {
+                            error = vm.watch(passCode)
+                            busy = false
+                            if (error == null) {
+                                vm.showToast("Watching ${vm.server.name}")
+                                vm.page = Page.NONE
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = Accent, contentColor = OnAccent)
+                ) { Text("Start watching", fontWeight = FontWeight.SemiBold) }
+            }
             Text("Or type what the PC shows", color = Muted, fontSize = 13.sp)
             OutlinedTextField(
                 value = url,

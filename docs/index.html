@@ -101,6 +101,7 @@ header { opacity: var(--fade, 1); translate: 0 var(--drift, 0px); }
       <a class="btn primary water" href="#download">Download free</a>
       <a class="btn" href="#how">How it works</a>
     </div>
+    <p class="hint" id="counts" hidden style="margin-top:16px"></p>
   </header>
 
   <div class="glass video">
@@ -116,6 +117,8 @@ header { opacity: var(--fade, 1); translate: 0 var(--drift, 0px); }
     <div class="glass card"><h3>Find photos by content</h3><p>Search “dog” or “beach”. Your own computer sorts the photos, with no AI service.</p></div>
     <div class="glass card"><h3>Watch and read</h3><p>Open videos and PDFs without downloading them first.</p></div>
     <div class="glass card"><h3>Share with a friend</h3><p>Read-only access to one drive or folder, removable at any time.</p></div>
+    <div class="glass card"><h3>Watch passes</h3><p>Let a friend anywhere watch a drive or folder for a set time. They only need the app and a code.</p></div>
+    <div class="glass card"><h3>Free up your phone</h3><p>Remove backed-up photos and videos, after checking they are on your drive.</p></div>
     <div class="glass card"><h3>Safe by design</h3><p>Pairing codes, a trash for deleted files, activity history and app lock.</p></div>
   </div>
 
@@ -145,9 +148,9 @@ header { opacity: var(--fade, 1); translate: 0 var(--drift, 0px); }
 
   <h2 id="download">Download</h2>
   <div class="actions">
-    <a class="btn primary water" href="https://github.com/senalgunarathna-lgtm/drivecloud-app/releases/download/v3.0/DriveCloud.apk">Android<small>APK, Android 10 or newer</small></a>
-    <a class="btn water" href="https://github.com/senalgunarathna-lgtm/drivecloud-app/releases/download/v3.0/DriveCloud.exe">Windows<small>Windows 10 or 11</small></a>
-    <a class="btn water" href="https://github.com/senalgunarathna-lgtm/drivecloud-app/releases/download/v3.0/DriveCloud-arm64.dmg">Mac<small>Apple silicon, macOS 13 or newer</small></a>
+    <a class="btn primary water" href="https://github.com/senalgunarathna-lgtm/drivecloud-app/releases/latest/download/DriveCloud.apk">Android<small>APK, Android 10 or newer</small></a>
+    <a class="btn water" href="https://github.com/senalgunarathna-lgtm/drivecloud-app/releases/latest/download/DriveCloud.exe">Windows<small>Windows 10 or 11</small></a>
+    <a class="btn water" href="https://github.com/senalgunarathna-lgtm/drivecloud-app/releases/latest/download/DriveCloud-arm64.dmg">Mac<small>Apple silicon, macOS 13 or newer</small></a>
   </div>
   <div class="glass notes">
     <ul>
@@ -155,6 +158,10 @@ header { opacity: var(--fade, 1); translate: 0 var(--drift, 0px); }
       <li>Your computer has to be on, with the drive plugged in, for the phone to reach it.</li>
       <li>On Windows, searching photos by what is in them also needs four files from the <a href="https://huggingface.co/Xenova/clip-vit-base-patch32/tree/main">photo model</a> in a <code>models</code> folder beside the program: <code>onnx/vision_model.onnx</code>, <code>onnx/text_model_quantized.onnx</code> (rename it to <code>text_model.onnx</code>), <code>vocab.json</code> and <code>merges.txt</code>. The Mac app already includes them.</li>
     </ul>
+  </div>
+
+  <div class="glass notes">
+    <b>Privacy.</b> Your files go between your own devices. A watch pass opens a temporary public link through Cloudflare, only for watching, only for the time you choose. To count users, the apps send a random number, the platform and the country, which you can switch off in the app.
   </div>
 
   <footer>
@@ -212,6 +219,29 @@ header { opacity: var(--fade, 1); translate: 0 var(--drift, 0px); }
   }
   addEventListener("scroll", () => { if (!waiting) { waiting = true; requestAnimationFrame(onScroll); } }, {passive: true});
   addEventListener("resize", onScroll);
+
+  // How many people use it: downloads from GitHub, and who has the app open right now
+  (async () => {
+    const parts = [];
+    try {
+      const releases = await (await fetch("https://api.github.com/repos/senalgunarathna-lgtm/drivecloud-app/releases")).json();
+      const downloads = releases.flatMap(r => r.assets).filter(a => /\.(apk|exe|dmg)$/.test(a.name))
+        .reduce((sum, a) => sum + a.download_count, 0);
+      if (downloads >= 10) parts.push(downloads.toLocaleString() + " downloads");
+    } catch (e) {}
+    try {
+      const {database} = await (await fetch("config.json", {cache: "no-store"})).json();
+      if (database) {
+        const live = await (await fetch(database.replace(/\/$/, "") + "/live.json")).json() || {};
+        const newest = Math.max(0, ...Object.values(live).map(v => v.t));
+        const online = Object.values(live).filter(v => Date.now() - v.t < 180000 || newest - v.t < 60000 && Date.now() - newest < 180000).length;
+        if (online) parts.push(online + " using it right now");
+      }
+    } catch (e) {}
+    const counts = document.getElementById("counts");
+    counts.textContent = parts.join(" · ");
+    counts.hidden = !parts.length;
+  })();
   onScroll();
 
   // A splash where the download button is pressed; the download itself starts as usual

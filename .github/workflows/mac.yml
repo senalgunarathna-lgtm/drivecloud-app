@@ -1,0 +1,18 @@
+name: Build the Mac app
+on:
+  push:
+    paths: ["mac-app/**", "windows-app/*.py", ".github/workflows/mac.yml"]
+  workflow_dispatch:
+jobs:
+  dmg:
+    # macOS 26 and its Swift compiler are needed for real Liquid Glass
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the DMG
+        run: bash mac-app/build_mac.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DriveCloud-dmg
+          path: mac-app/dist/*.dmg
+          if-no-files-found: error

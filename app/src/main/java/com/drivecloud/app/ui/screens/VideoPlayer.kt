@@ -136,11 +136,13 @@ fun VideoPlayer(vm: CloudViewModel, path: String, onClose: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = {
-                vm.download(path)
-                vm.showToast("Downloading")
-            }) {
-                Icon(Icons.Default.Download, contentDescription = "Download", tint = Color.White)
+            if (!vm.server.isPass) {
+                IconButton(onClick = {
+                    vm.download(path)
+                    vm.showToast("Downloading")
+                }) {
+                    Icon(Icons.Default.Download, contentDescription = "Download", tint = Color.White)
+                }
             }
         }
         error?.let {

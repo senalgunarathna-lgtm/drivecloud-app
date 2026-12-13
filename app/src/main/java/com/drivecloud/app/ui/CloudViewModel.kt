@@ -20,6 +20,7 @@ import com.drivecloud.app.data.OfflineCache
 import com.drivecloud.app.data.SearchResult
 import com.drivecloud.app.data.Server
 import com.drivecloud.app.data.Servers
+import com.drivecloud.app.data.Online
 import com.drivecloud.app.smart.Category
 import com.drivecloud.app.smart.SmartLibrary
 import com.drivecloud.app.transfer.Camera
@@ -308,15 +309,35 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
     /**
      * Pairs with a PC using the code it is showing. Returns null on success, or what went wrong.
      */
+    /** Joins a friend's drive with the short code of a watch pass. */
+    suspend fun watch(code: String): String? {
+        val pass = Online.lookUp(code) ?: return "That code is not valid any more"
+        return pair(pass.url, pass.pin)
+    }
+
+    /** Takes a finished watch pass off the phone, with what was cached from it. */
+    fun endPassIfOver() {
+        val current = server
+        if (!current.isPass || current.expiresAt == 0L || System.currentTimeMillis() < current.expiresAt) return
+        video = null
+        viewer = null
+        pdf = null
+        clearPreviewCache()
+        removeServer(current.id)
+        showToast("Watch time is over")
+    }
+
     suspend fun pair(url: String, code: String): String? {
         var address = url.trim().trimEnd('/')
         if (address.isEmpty()) return "Enter the PC address"
         if ("://" !in address) address = "http://$address"
-        if (address.count { it == ':' } < 2) address += ":8080"
+        // A pass link is a normal secure web address; only a PC on the private network needs the port
+        if (address.startsWith("http://") && address.count { it == ':' } < 2) address += ":8080"
         // The same PC again replaces its old entry, as does the never-paired starting one
         val existing = Servers.all.firstOrNull { it.url == address }
             ?: Servers.all.firstOrNull { it.id == "default" && it.token.isEmpty() }
         val draft = Server(id = existing?.id ?: Servers.newId(), name = existing?.name ?: "PC", url = address)
+        val own = existing
         return try {
             val paired = withContext(Dispatchers.IO) {
                 CloudApi { draft }.pair(code.filter(Char::isDigit), "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -503,7 +524,12 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---- transfers
 
-    fun download(filePath: String, dest: DownloadDest = prefs.downloadDest) =
+    private fun watchOnly(): Boolean {
+        if (server.isPass) showToast("A watch pass is for watching, not downloading")
+        return server.isPass
+    }
+
+    fun download(filePath: String, dest: DownloadDest = prefs.downloadDest) = if (watchOnly()) Unit else
         Transfers.download(context, filePath, dest)
 
     fun downloadSelected(dest: DownloadDest = prefs.downloadDest) {

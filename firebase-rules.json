@@ -1,0 +1,38 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "live": {
+      ".read": true,
+      "$id": {
+        ".write": true,
+        ".validate": "newData.hasChildren(['t', 'p', 'c'])",
+        "t": { ".validate": "newData.isNumber() && newData.val() <= now + 60000" },
+        "p": { ".validate": "newData.isString() && newData.val().length <= 10" },
+        "c": { ".validate": "newData.isString() && newData.val().length == 2" },
+        "$other": { ".validate": false }
+      }
+    },
+    "installs": {
+      ".read": true,
+      "$id": {
+        ".write": "!data.exists()",
+        ".validate": "newData.hasChildren(['p', 'c'])",
+        "p": { ".validate": "newData.isString() && newData.val().length <= 10" },
+        "c": { ".validate": "newData.isString() && newData.val().length == 2" },
+        "$other": { ".validate": false }
+      }
+    },
+    "passes": {
+      "$code": {
+        ".read": true,
+        ".write": "!data.exists() || !newData.exists()",
+        ".validate": "newData.hasChildren(['url', 'pin', 'until'])",
+        "url": { ".validate": "newData.isString() && newData.val().matches(/^https:\\/\\/[a-z0-9-]+\\.trycloudflare\\.com$/)" },
+        "pin": { ".validate": "newData.isString() && newData.val().length == 6" },
+        "until": { ".validate": "newData.isNumber() && newData.val() < now + 3600000" },
+        "$other": { ".validate": false }
+      }
+    }
+  }
+}

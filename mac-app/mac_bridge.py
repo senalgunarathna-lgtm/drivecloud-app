@@ -84,6 +84,8 @@ class Bridge(App):
             time.sleep(20)
 
     def serve(self) -> None:
+        if not os.environ.get("DRIVECLOUD_DIR"):  # tests stay off the internet
+            self.start_online()
         for job in (self.publish, self.monitor, self.watch_addresses):
             threading.Thread(target=job, daemon=True).start()
         self.log("Drive Cloud started")
@@ -95,6 +97,7 @@ class Bridge(App):
                 self.log(f"Could not do that: {e}")
         self.quitting = True
         self.stop_server("app closed")
+        self.close_online()
 
 
 if __name__ == "__main__":

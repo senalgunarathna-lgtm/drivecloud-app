@@ -53,6 +53,10 @@ IS_WINDOWS = os.name == "nt"
 IS_MAC = sys.platform == "darwin"
 CREATE_NO_WINDOW = 0x08000000 if IS_WINDOWS else 0  # only Windows accepts the flag
 PAIR_SECONDS = 300
+# Watch passes are handed to people outside the household, so they join on a door of their own
+GUEST_PORT = 8790
+GUEST_PAIR_SECONDS = 600
+MAX_PASS_MINUTES = 24 * 60
 
 APP_DIR = (os.path.expanduser("~/Library/Application Support/DriveCloud") if IS_MAC
            else os.path.join(os.environ.get("APPDATA", os.path.expanduser("~")), "DriveCloud"))
@@ -76,6 +80,7 @@ class Store:
         self.lock = threading.RLock()
         self.pending: dict[str, dict] = {}
         self.wrong_guesses = 0
+        self.wrong_guest_guesses = 0
         self.cfg = dict(DEFAULT_CONFIG)
         try:
             with open(self._file("config.json"), encoding="utf-8") as f:
@@ -99,19 +104,29 @@ class Store:
             os.replace(tmp, self._file("config.json"))
 
     # -- pairing
-    def new_code(self, role: str, drive: str = "", folder: str = "") -> str:
-        """A one-time, 6-digit code that lasts five minutes."""
+    def new_code(self, role: str, drive: str = "", folder: str = "", minutes: int = 0) -> str:
+        """A one-time, 6-digit code. A guest code also says how long the watching may last."""
         with self.lock:
             now = time.time()
             self.pending = {c: p for c, p in self.pending.items() if p["expires"] > now}
             code = f"{secrets.randbelow(1_000_000):06d}"
-            self.pending[code] = {"role": role, "drive": drive, "folder": folder, "expires": now + PAIR_SECONDS}
+            life = GUEST_PAIR_SECONDS if role == "guest" else PAIR_SECONDS
+            self.pending[code] = {"role": role, "drive": drive, "folder": folder, "expires": now + life,
+                                  "minutes": max(1, min(int(minutes), MAX_PASS_MINUTES)) if role == "guest" else 0}
             self.wrong_guesses = 0
             return code
 
-    def pair(self, code: str, name: str) -> tuple[str, dict] | None:
+    def pair(self, code: str, name: str, guests_only: bool = False) -> tuple[str, dict] | None:
         with self.lock:
             offer = self.pending.get(code)
+            if guests_only:
+                # Strangers on the public link must not be able to spoil the household's own codes
+                if not offer or offer["role"] != "guest" or offer["expires"] < time.time():
+                    self.wrong_guest_guesses += 1
+                    if self.wrong_guest_guesses >= 8:
+                        self.pending = {c: p for c, p in self.pending.items() if p["role"] != "guest"}
+                        self.wrong_guest_guesses = 0
+                    return None
             if not offer or offer["expires"] < time.time():
                 self.wrong_guesses += 1
                 if self.wrong_guesses >= 8:  # someone is guessing; drop every open code
@@ -129,6 +144,8 @@ class Store:
                 "created": time.time(),
                 "seen": time.time(),
             }
+            if offer["role"] == "guest":  # the clock starts when the guest joins
+                device["expires"] = time.time() + offer["minutes"] * 60
             self.cfg["devices"].append(device)
             self.save()
             return token, device
@@ -138,6 +155,7 @@ class Store:
             return None
         digest = hash_token(token)
         with self.lock:
+            self.end_passes()
             for d in self.cfg["devices"]:
                 if secrets.compare_digest(d["token"], digest):
                     moved = address and not address.startswith("127.") and d.get("address") != address
@@ -148,6 +166,23 @@ class Store:
                         self.save()
                     return dict(d)
         return None
+
+    def end_passes(self) -> list[dict]:
+        """Removes guests whose time is up. Returns the ones removed."""
+        with self.lock:
+            now = time.time()
+            over = [d for d in self.cfg["devices"] if d.get("expires") and d["expires"] <= now]
+            if over:
+                self.cfg["devices"] = [d for d in self.cfg["devices"] if d not in over]
+                self.save()
+            return over
+
+    def guest_waiting(self) -> bool:
+        """Is any guest code still open, or any guest still watching?"""
+        with self.lock:
+            now = time.time()
+            return (any(p["role"] == "guest" and p["expires"] > now for p in self.pending.values())
+                    or any(d.get("expires", 0) > now for d in self.cfg["devices"]))
 
     def devices(self) -> list[dict]:
         with self.lock:
@@ -847,6 +882,9 @@ class Denied(Exception):
 
 
 OPEN_ROUTES = {"/api/ping", "/api/info", "/api/pair"}
+# Everything the public link offers: nothing that changes, lists people or searches the whole drive
+GUEST_ROUTES = OPEN_ROUTES | {"/api/list", "/api/thumb", "/api/download"}
+LIMITED = ("friend", "guest")  # may only look, and only inside what they were given
 OWNER_ROUTES = {"/api/upload", "/api/upload/status", "/api/upload/cancel", "/api/folder", "/api/rename",
                 "/api/move", "/api/delete", "/api/trash", "/api/trash/restore", "/api/trash/erase", "/api/activity"}
 
@@ -890,6 +928,10 @@ class Handler(BaseHTTPRequestHandler):
     def _who(self) -> dict | None:
         header = self.headers.get("Authorization", "")
         token = header[7:].strip() if header.startswith("Bearer ") else ""
+        if self.server.guest:
+            # The public door knows guests and nobody else, whatever token is shown to it
+            device = self.server.store.device_for(token)
+            return device if device and device["role"] == "guest" else None
         device = self.server.store.device_for(token, self.client_address[0])
         if device is None and not self.server.store.cfg["require_pairing"]:
             device = {"id": "", "name": self.client_address[0], "role": "owner", "drive": "", "folder": ""}
@@ -901,7 +943,7 @@ class Handler(BaseHTTPRequestHandler):
     def _roots(self, device: dict) -> tuple[str, str]:
         """(drive root, the folder this device sees as its root)"""
         shared = self._shared()
-        if device["role"] == "friend":
+        if device["role"] in LIMITED:
             letter = device["drive"]
         else:
             wanted = self.headers.get("X-Drive", "").strip().upper()
@@ -911,7 +953,7 @@ class Handler(BaseHTTPRequestHandler):
         if letter not in shared:
             raise Denied(503, "Drive not connected")
         drive = self.server.root_of(letter)
-        return drive, safe_path(drive, device["folder"]) if device["role"] == "friend" else drive
+        return drive, safe_path(drive, device["folder"]) if device["role"] in LIMITED else drive
 
     # -- dispatch
     def do_HEAD(self):
@@ -931,7 +973,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.server.log(f"Blocked connection from {ip}")
                 raise Denied(403, "Only Tailscale connections are allowed")
             handler = ROUTES.get((method, route))
-            if handler is None:
+            if handler is None or (self.server.guest and route not in GUEST_ROUTES):
                 raise Denied(404, "Not found")
             device = self._who()
             if route not in OPEN_ROUTES:
@@ -966,13 +1008,15 @@ class Handler(BaseHTTPRequestHandler):
                  "pairingRequired": bool(self.server.store.cfg["require_pairing"]), "paired": device is not None}
         if device:
             reply["role"] = device["role"]
+            if device.get("expires"):
+                reply["secondsLeft"] = max(0, int(device["expires"] - time.time()))
             drives = self._shared()
-            if device["role"] == "friend":
+            if device["role"] in LIMITED:
                 drives = [d for d in drives if d == device["drive"]]
             reply["drives"] = []
             for letter in drives:
                 label = drive_label(letter)
-                if device["role"] == "friend" and device["folder"]:
+                if device["role"] in LIMITED and device["folder"]:
                     label = device["folder"].rsplit("/", 1)[-1]
                 reply["drives"].append({"id": drive_id(letter), "label": label})
         self._json(reply)
@@ -986,14 +1030,18 @@ class Handler(BaseHTTPRequestHandler):
             code, name = str(body["code"]), str(body.get("name", "Phone"))
         except (ValueError, KeyError, TypeError):
             raise Denied(400, "Bad request")
-        result = self.server.store.pair(code, name)
+        result = self.server.store.pair(code, name, guests_only=self.server.guest)
         if result is None:
             time.sleep(1)  # slows down guessing
             raise Denied(403, "That code is wrong or has expired")
         token, new = result
         self.server.store.record(new["name"], "paired", "", 0)
-        self.server.log(f"Paired {new['name']} ({'read-only friend' if new['role'] == 'friend' else 'full access'})")
-        self._json({"token": token, "role": new["role"], "name": socket.gethostname()})
+        access = {"friend": "read-only friend", "guest": "watch pass"}.get(new["role"], "full access")
+        self.server.log(f"Paired {new['name']} ({access})")
+        reply = {"token": token, "role": new["role"], "name": socket.gethostname()}
+        if new.get("expires"):
+            reply["secondsLeft"] = max(0, int(new["expires"] - time.time()))
+        self._json(reply)
 
     # -- reading
     def list_folder(self, device):
@@ -1047,6 +1095,8 @@ class Handler(BaseHTTPRequestHandler):
         full = safe_path(root, rel)
         if not os.path.isfile(full):
             raise Denied(404, "File not found")
+        if device.get("role") == "guest" and self._arg("purpose") != "view":
+            raise Denied(403, "A watch pass is for watching, not downloading")
 
         st = os.stat(full)
         size = st.st_size
@@ -1350,6 +1400,8 @@ class DriveServer:
         self.port = port
         self.root_of = root_of
         self.httpd = None
+        self.guest_httpd = None
+        self.guest_port = GUEST_PORT
         self.smart = smart.SmartIndex(store.dir, lambda root: media(root, 100_000),
                                       lambda full: cached_thumb(store, full), log)
 
@@ -1362,6 +1414,7 @@ class DriveServer:
         httpd.busy = set()
         httpd.busy_lock = threading.Lock()
         httpd.smart = self.smart
+        httpd.guest = False
         self.httpd = httpd
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         # Photos added while the PC was off are looked at straight away
@@ -1369,7 +1422,26 @@ class DriveServer:
             if drive_present(letter):
                 self.smart.refresh(self.root_of(letter))
 
+    def open_guest_door(self) -> int:
+        """A second listener, reachable only from this computer, that the public link leads to."""
+        if self.guest_httpd is None:
+            httpd = _Server(("127.0.0.1", self.guest_port), Handler)
+            httpd.daemon_threads = True
+            for name in ("store", "log", "root_of", "smart", "busy", "busy_lock"):
+                setattr(httpd, name, getattr(self.httpd, name))
+            httpd.guest = True
+            self.guest_httpd = httpd
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        return self.guest_port
+
+    def close_guest_door(self) -> None:
+        httpd, self.guest_httpd = self.guest_httpd, None
+        if httpd:
+            httpd.shutdown()
+            httpd.server_close()
+
     def stop(self) -> None:
+        self.close_guest_door()
         httpd, self.httpd = self.httpd, None
         if httpd:
             httpd.shutdown()

@@ -1,5 +1,8 @@
 ﻿package com.drivecloud.app.ui.screens
 
+import kotlinx.coroutines.launch
+import com.drivecloud.app.ui.components.FreeUpSpaceControls
+import com.drivecloud.app.data.Online
 import android.Manifest
 import android.app.KeyguardManager
 import android.os.Build
@@ -218,6 +221,10 @@ fun SettingsScreen(vm: CloudViewModel) {
             )
         }
 
+        Section("Free up space") {
+            FreeUpSpaceControls()
+        }
+
         Section("Security") {
             Toggle("Lock with fingerprint or screen lock", prefs.appLock) { on ->
                 val secured = context.getSystemService(KeyguardManager::class.java).isDeviceSecure
@@ -307,7 +314,23 @@ fun SettingsScreen(vm: CloudViewModel) {
         }
 
         Section("About") {
-            Text("Drive Cloud for Android 3.0", color = Bright)
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var counted by androidx.compose.runtime.remember {
+                androidx.compose.runtime.mutableStateOf(Online.counting(context))
+            }
+            Online.usersNow?.let { Text("$it using Drive Cloud now", color = Accent, fontSize = 14.sp) }
+            Online.update?.let { found ->
+                Primary("Update to version ${found.version}") {
+                    vm.showToast("Downloading the update")
+                    scope.launch { Online.install(context, found)?.let(vm::showToast) }
+                }
+            }
+            Toggle("Count me in the anonymous user total", counted) {
+                counted = it
+                Online.setCounting(context, it)
+            }
+            Text("Drive Cloud for Android 3.1", color = Bright)
             Text("Made by Aveesha Senevirathne and Senal Gunarathna with Claude", color = Bright, fontSize = 14.sp)
             OutlinedButton(onClick = { uriHandler.openUri("https://x.com/AveeshaSen") }) {
                 Text("@AveeshaSen on X")

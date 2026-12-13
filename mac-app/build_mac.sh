@@ -68,4 +68,4 @@ hdiutil create -volname "Drive Cloud" -srcfolder "$WORK/dmg" -ov -format UDZO "$
 echo
 echo "Done: $(pwd)/$DMG"
 echo "Open it and drag Drive Cloud into Applications."
-open dist
+[ -n "$CI" ] || open dist

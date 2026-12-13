@@ -34,6 +34,11 @@ struct ServerState: Decodable {
     var drives: [DriveInfo] = []
     var devices: [DeviceInfo] = []
     var activity: [ActivityItem] = []
+    var passes: [PassInfo] = []
+    var version = ""
+    var online: Int?
+    var shareUsage = true
+    var update: UpdateInfo?
 }
 
 struct PairCode: Decodable, Identifiable {
@@ -49,6 +54,7 @@ private struct Message: Decodable {
     let type: String
     let line: String?
     let text: String?
+    let size: Int?
 }
 
 /// Runs the Python engine and keeps what it reports.
@@ -59,6 +65,9 @@ final class Backend: ObservableObject {
     @Published var log: [String] = []
     @Published var code: PairCode?
     @Published var problem: String?
+    @Published var pass: NewPass?
+    @Published var passStep = PassStep.choosing
+    var passRequest: [String: Any] = [:]
 
     private var process: Process?
     private var input: FileHandle?
@@ -151,7 +160,15 @@ final class Backend: ObservableObject {
         case "code":
             code = try? decoder.decode(PairCode.self, from: line)
         case "problem":
+            passStep = .choosing
             problem = message.text
+        case "pass":
+            pass = try? decoder.decode(NewPass.self, from: line)
+            passStep = .ready
+        case "need_tunnel":
+            passStep = .needsDownload(message.size ?? 0)
+        case "tunnel_ready":
+            send(passRequest)
         default:
             break
         }

@@ -99,7 +99,8 @@ fun PdfReader(vm: CloudViewModel, path: String, onClose: () -> Unit) {
                 path, 0,
                 openOutput = { append -> FileOutputStream(file, append) },
                 isCancelled = { false },
-                onProgress = { done, total -> progress = done.toFloat() / total }
+                onProgress = { done, total -> progress = done.toFloat() / total },
+                viewing = true
             )
             Document(file)
         }
