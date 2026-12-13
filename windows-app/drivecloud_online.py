@@ -27,7 +27,7 @@ import time
 import urllib.error
 import urllib.request
 
-APP_VERSION = "3.1"
+APP_VERSION = "3.2"
 REPO = "senalgunarathna-lgtm/drivecloud-app"
 CONFIG_URL = "https://senalgunarathna-lgtm.github.io/drivecloud-app/config.json"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
@@ -311,4 +311,7 @@ def install_windows_update() -> None:
                 ":done\r\n"
                 f'start "" "{target}"\r\n'
                 'del "%~f0"\r\n')
-    subprocess.Popen(["cmd", "/c", script], creationflags=CREATE_NO_WINDOW, close_fds=True)
+    # The new program must unpack itself afresh, not look for the files of the one that is closing
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("_PYI_", "_MEI"))}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    subprocess.Popen(["cmd", "/c", script], creationflags=CREATE_NO_WINDOW, close_fds=True, env=env)

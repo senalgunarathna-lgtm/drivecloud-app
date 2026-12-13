@@ -159,7 +159,8 @@ object Online {
     fun version(context: Context): String =
         context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "0"
 
-    suspend fun checkForUpdate(context: Context) = withContext(Dispatchers.IO) {
+    /** Looks on GitHub for a newer version. False when it could not be asked. */
+    suspend fun checkForUpdate(context: Context): Boolean = withContext(Dispatchers.IO) {
         runCatching {
             val release = JSONObject(text("https://api.github.com/repos/$REPO/releases/latest"))
             val latest = release.getString("tag_name").trimStart('v', 'V')
@@ -171,7 +172,7 @@ object Online {
             } else {
                 null
             }
-        }
+        }.isSuccess
     }
 
     /** Downloads the new version, checks it, and hands it to Android's installer. */

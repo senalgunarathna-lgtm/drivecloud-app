@@ -98,6 +98,7 @@ private fun DriveCloudScreen(vm: CloudViewModel) {
     val context = LocalContext.current
     LaunchedEffect(Unit) {
         Online.checkForUpdate(context)
+        Online.update?.let { vm.showToast("Version ${it.version} is ready. Open Settings to update.") }
         while (true) {
             Online.beat(context)
             delay(60_000)

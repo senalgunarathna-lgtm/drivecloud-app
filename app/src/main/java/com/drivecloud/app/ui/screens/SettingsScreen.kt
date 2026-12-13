@@ -101,6 +101,30 @@ fun SettingsScreen(vm: CloudViewModel) {
 
         Profile(vm)
 
+        Section("App updates") {
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            var status by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+            Text("You have Drive Cloud ${Online.version(context)}", color = Bright, fontSize = 14.sp)
+            val found = Online.update
+            if (found != null) {
+                Text("Version ${found.version} is ready on GitHub.", color = Accent, fontSize = 14.sp)
+                Primary("Update to ${found.version}") {
+                    status = "Downloading…"
+                    scope.launch { status = Online.install(context, found) ?: "Follow Android's install screen" }
+                }
+            } else {
+                Primary("Check for updates") {
+                    status = "Checking…"
+                    scope.launch {
+                        status = if (!Online.checkForUpdate(context)) "Couldn't check. Is the internet on?"
+                        else if (Online.update == null) "You have the latest version" else ""
+                    }
+                }
+            }
+            if (status.isNotEmpty()) Text(status, color = Muted, fontSize = 13.sp)
+        }
+
         Section("Appearance") {
             Text("Theme", color = Bright)
             ChoiceRow(
@@ -173,6 +197,7 @@ fun SettingsScreen(vm: CloudViewModel) {
                 }
             }
             Primary("Connect a PC (QR code)") { vm.page = Page.CONNECT }
+            Primary("Watch a friend's drive (QR or pass code)") { vm.page = Page.CONNECT }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val dot = when (vm.pingState) {
                     PingState.OK -> Color(0xFF6EE7A0)
@@ -208,6 +233,10 @@ fun SettingsScreen(vm: CloudViewModel) {
             BackupControls(vm)
         }
 
+        Section("Free up space") {
+            FreeUpSpaceControls()
+        }
+
         Section("Notifications") {
             Toggle("Tell me when my PC starts sharing", prefs.connectAlerts) { on ->
                 prefs.setConnectAlerts(on)
@@ -219,10 +248,6 @@ fun SettingsScreen(vm: CloudViewModel) {
                 color = Muted,
                 fontSize = 12.sp
             )
-        }
-
-        Section("Free up space") {
-            FreeUpSpaceControls()
         }
 
         Section("Security") {
@@ -320,17 +345,11 @@ fun SettingsScreen(vm: CloudViewModel) {
                 androidx.compose.runtime.mutableStateOf(Online.counting(context))
             }
             Online.usersNow?.let { Text("$it using Drive Cloud now", color = Accent, fontSize = 14.sp) }
-            Online.update?.let { found ->
-                Primary("Update to version ${found.version}") {
-                    vm.showToast("Downloading the update")
-                    scope.launch { Online.install(context, found)?.let(vm::showToast) }
-                }
-            }
             Toggle("Count me in the anonymous user total", counted) {
                 counted = it
                 Online.setCounting(context, it)
             }
-            Text("Drive Cloud for Android 3.1", color = Bright)
+            Text("Drive Cloud for Android 3.2", color = Bright)
             Text("Made by Aveesha Senevirathne and Senal Gunarathna with Claude", color = Bright, fontSize = 14.sp)
             OutlinedButton(onClick = { uriHandler.openUri("https://x.com/AveeshaSen") }) {
                 Text("@AveeshaSen on X")
