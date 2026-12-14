@@ -431,7 +431,7 @@ class CloudViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: ApiException) {
             e.message
         } catch (e: Exception) {
-            "Can't reach the PC. Is Tailscale on?"
+            "Can't reach $address. Turn off airplane mode, check that Tailscale is on here and on the PC, and that both use the same account."
         }
     }
 

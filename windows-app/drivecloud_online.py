@@ -19,6 +19,7 @@ import platform
 import re
 import secrets
 import shutil
+import ssl
 import subprocess
 import sys
 import tarfile
@@ -27,7 +28,7 @@ import time
 import urllib.error
 import urllib.request
 
-APP_VERSION = "3.4"
+APP_VERSION = "3.4.1"
 REPO = "senalgunarathna-lgtm/drivecloud-app"
 CONFIG_URL = "https://senalgunarathna-lgtm.github.io/drivecloud-app/config.json"
 RELEASES_PAGE = f"https://github.com/{REPO}/releases/latest"
@@ -36,11 +37,21 @@ CODE_LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"  # nothing that looks like som
 CREATE_NO_WINDOW = 0x08000000 if os.name == "nt" else 0
 
 
+def _ssl_context() -> ssl.SSLContext:
+    """The certificates that check HTTPS addresses. The Mac build of Python often has none of its own
+    (it fails with CERTIFICATE_VERIFY_FAILED), so the list that ships with certifi is used when present."""
+    try:
+        import certifi
+        return ssl.create_default_context(cafile=certifi.where())
+    except (ImportError, OSError):
+        return ssl.create_default_context()
+
+
 def _request(url: str, method: str = "GET", value=None, timeout: int = 15) -> bytes:
     data = None if value is None else json.dumps(value).encode("utf-8")
     request = urllib.request.Request(url, data=data, method=method,
                                      headers={"User-Agent": "DriveCloud", "Content-Type": "application/json"})
-    with urllib.request.urlopen(request, timeout=timeout) as reply:
+    with urllib.request.urlopen(request, timeout=timeout, context=_ssl_context()) as reply:
         return reply.read()
 
 

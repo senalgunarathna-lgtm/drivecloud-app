@@ -17,7 +17,7 @@ fi
 echo "1/5  Setting up Python"
 python3 -m venv "$WORK/venv"
 "$WORK/venv/bin/python3" -m pip install --quiet --upgrade pip
-"$WORK/venv/bin/python3" -m pip install --quiet pillow onnxruntime numpy pyinstaller
+"$WORK/venv/bin/python3" -m pip install --quiet pillow onnxruntime numpy pyinstaller certifi
 
 echo "2/5  Photo model (for sorting and \"dog\" searches)"
 mkdir -p "$SERVER/models"
