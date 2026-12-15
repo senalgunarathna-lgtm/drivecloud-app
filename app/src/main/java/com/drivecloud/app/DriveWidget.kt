@@ -49,7 +49,7 @@ class DriveWidget : AppWidgetProvider() {
             val last = Camera.lastBackup(context)
 
             val views = RemoteViews(context.packageName, R.layout.widget_drive)
-            views.setImageViewResource(R.id.widget_logo, R.mipmap.ic_launcher)
+            views.setImageViewResource(R.id.widget_logo, R.drawable.logo_icon)
             views.setTextViewText(R.id.widget_title, server?.name ?: "Drive Cloud")
             // The big number is what is left; the line under it says how full the drive is
             views.setTextViewText(R.id.widget_free, if (total > 0) "${formatSize(free)} free" else "—")

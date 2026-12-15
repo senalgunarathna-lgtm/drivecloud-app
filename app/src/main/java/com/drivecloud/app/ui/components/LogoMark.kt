@@ -1,4 +1,4 @@
-package com.drivecloud.app.ui.components
+﻿package com.drivecloud.app.ui.components
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
@@ -33,7 +33,7 @@ fun LogoMark(modifier: Modifier = Modifier, size: Dp = 52.dp) {
     val spinMs = motionMs(700)
 
     Image(
-        painter = painterResource(R.mipmap.ic_launcher),
+        painter = painterResource(R.drawable.logo_icon),
         contentDescription = "Drive Cloud",
         modifier = modifier
             .size(size)

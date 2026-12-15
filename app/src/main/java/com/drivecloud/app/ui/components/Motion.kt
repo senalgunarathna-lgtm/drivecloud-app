@@ -90,7 +90,7 @@ fun folderExit(deeper: Boolean): ExitTransition =
     slideOutHorizontally(FolderSlide) { if (deeper) -it / 5 else it / 5 } + fadeOut(FolderFadeOut)
 
 @Composable
-fun LoadingPattern(message: String = "Connecting to your PCâ€¦") {
+fun LoadingPattern(message: String = "Connecting to your PC…") {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             MorphingLoader()
