@@ -133,6 +133,9 @@ object Look {
             .putString("speed", speed.name)
             .putBoolean("blur", blur)
             .apply()
+        // The home-screen widget wears the same theme and accent
+        val app = context.applicationContext
+        kotlin.concurrent.thread { runCatching { com.drivecloud.app.DriveWidget.refresh(app, fetch = false) } }
     }
 }
 
