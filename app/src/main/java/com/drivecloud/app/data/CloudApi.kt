@@ -367,6 +367,24 @@ class CloudApi(private val server: () -> Server) {
         return libraryFrom(request(conn) { c -> c.inputStream.bufferedReader().use { it.readText() } })
     }
 
+    /** Of these files (path, size, date), the positions the drive already has as the same file. */
+    fun have(items: List<Triple<String, Long, Double>>): Set<Int> {
+        val array = JSONArray()
+        items.forEach { (path, size, modified) ->
+            array.put(JSONObject().put("path", path).put("size", size).put("modified", modified))
+        }
+        val body = JSONObject().put("items", array).toString().toByteArray()
+        val conn = open("/api/have").apply {
+            requestMethod = "POST"
+            doOutput = true
+            setFixedLengthStreamingMode(body.size)
+        }
+        conn.outputStream.use { it.write(body) }
+        val found = JSONObject(request(conn) { c -> c.inputStream.bufferedReader().use { it.readText() } })
+            .getJSONArray("have")
+        return (0 until found.length()).map { found.getInt(it) }.toSet()
+    }
+
     fun picks(): List<String> = strings(JSONArray(text("/api/picks")))
 
     fun togglePick(path: String): List<String> = strings(JSONArray(post("/api/picks", "path" to path)))

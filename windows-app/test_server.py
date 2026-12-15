@@ -358,6 +358,27 @@ class ServerTest(unittest.TestCase):
         info = json.loads(self.call("/api/info", self.friend)[1])
         self.assertEqual((info["role"], info["drives"][0]["label"]), ("friend", "Photos"))
 
+    def test_05c_have_reports_files_already_on_the_drive(self):
+        # A phone that lost its memory (reinstall) asks which files the drive already has
+        folder = os.path.join(self.drive, "Phone Uploads", "Trip")
+        os.makedirs(folder, exist_ok=True)
+        with open(os.path.join(folder, "a.jpg"), "wb") as f:
+            f.write(b"x" * 500)
+        os.utime(os.path.join(folder, "a.jpg"), (1_700_000_000, 1_700_000_000))
+        items = [
+            {"path": "Phone Uploads/Trip/a.jpg", "size": 500, "modified": 1_700_000_000},  # same: have
+            {"path": "Phone Uploads/Trip/a.jpg", "size": 999, "modified": 1_700_000_000},  # other size
+            {"path": "Phone Uploads/Trip/b.jpg", "size": 500, "modified": 1_700_000_000},  # not there
+            {"path": "../escape.jpg", "size": 1, "modified": 1},                           # refused
+        ]
+        status, reply = self.call("/api/have", self.owner, method="POST",
+                                  body=json.dumps({"items": items}).encode())
+        self.assertEqual(status, 200, reply)
+        self.assertEqual(json.loads(reply)["have"], [0])
+        self.assertEqual(self.call("/api/have", self.friend, method="POST", body=b"{}")[0], 403)
+        self.assertEqual(self.call("/api/have", self.owner, method="POST", body=b"nope")[0], 400)
+        shutil.rmtree(os.path.join(self.drive, "Phone Uploads"))  # leave the drive as the other tests expect
+
     def test_06_resumable_upload(self):
         data = os.urandom(3_000_000)
         args = {"path": "Phone Uploads/clip.bin", "id": "abc", "modified": 1700000000}

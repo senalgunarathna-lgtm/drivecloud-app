@@ -175,6 +175,15 @@ object Transfers {
                 if (saved.done || Servers.find(saved.serverId) != null) items.add(saved)
             }
         }
+        // One-time clean-up: drop the backup queue built before the PC was asked what it already has.
+        // Backup then asks the PC again and queues only what is missing.
+        val flags = context.getSharedPreferences("drivecloud_backup", Context.MODE_PRIVATE)
+        if (!flags.getBoolean("queue_cleared_v2", false)) {
+            items.removeAll { it.source == "backup" && !it.done && it.state != TransferState.RUNNING }
+            saveNow(context)
+            Camera.reset(context)
+            flags.edit().putBoolean("queue_cleared_v2", true).apply()
+        }
     }
 
     private fun file(context: Context) = File(context.filesDir, "transfers.json")

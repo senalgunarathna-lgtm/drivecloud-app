@@ -889,7 +889,7 @@ OPEN_ROUTES = {"/api/ping", "/api/info", "/api/pair"}
 GUEST_ROUTES = OPEN_ROUTES | {"/api/list", "/api/thumb", "/api/download", "/api/preview", "/api/picks"}
 LIMITED = ("friend", "guest")  # may only look, and only inside what they were given
 OWNER_ROUTES = {"/api/upload", "/api/upload/status", "/api/upload/cancel", "/api/folder", "/api/rename",
-                "/api/move", "/api/copy", "/api/delete", "/api/library", "/api/duplicates", "/api/organize", "/api/trash", "/api/trash/restore", "/api/trash/erase", "/api/activity"}
+                "/api/move", "/api/copy", "/api/delete", "/api/library", "/api/have", "/api/duplicates", "/api/organize", "/api/trash", "/api/trash/restore", "/api/trash/erase", "/api/activity"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1315,6 +1315,32 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, TypeError, AttributeError):
             raise Denied(400, "Bad request")
 
+    def have(self, device):
+        """Which of the phone's files are already on the drive, with the same name, size and date.
+        The phone uses this so that a reinstall or a new phone doesn't queue everything again.
+        Takes {"items": [{"path", "size", "modified"}]} and answers {"have": [index, ...]}."""
+        _, root = self._roots(device)
+        length = self._body_length()
+        if not 0 < length <= 2_000_000:
+            raise Denied(400, "Bad request")
+        try:
+            items = json.loads(self.rfile.read(length))["items"]
+            present = []
+            for index, item in enumerate(items[:1000]):
+                try:
+                    parts = split_path(str(item["path"]))
+                    if not parts:
+                        continue
+                    parts = [re.sub(r'[<>"|?*\x00-\x1f]', "_", p).rstrip(". ") or "_" for p in parts]
+                    full = safe_path(root, "/".join(parts))
+                    if self._already_there(full, int(item["size"]), float(item["modified"])):
+                        present.append(index)
+                except PathError:
+                    continue  # a name the drive refuses is never on it
+        except (ValueError, KeyError, TypeError, AttributeError):
+            raise Denied(400, "Bad request")
+        self._json({"have": present})
+
     def picks(self, device):
         """A client's favorites during a review, kept under the name their phone joined with."""
         drive, root = self._roots(device)
@@ -1455,6 +1481,7 @@ ROUTES = {
     ("POST", "/api/copy"): Handler.copy,
     ("GET", "/api/library"): Handler.library,
     ("POST", "/api/library"): Handler.library_change,
+    ("POST", "/api/have"): Handler.have,
     ("GET", "/api/picks"): Handler.picks,
     ("POST", "/api/picks"): Handler.picks,
     ("GET", "/api/duplicates"): Handler.find_duplicates,

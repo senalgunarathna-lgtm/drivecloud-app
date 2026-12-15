@@ -259,8 +259,16 @@ fun ConnectPage(vm: CloudViewModel) {
     }
 
     fun scan() {
-        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
-        GmsBarcodeScanning.getClient(context, options).startScan()
+        // A failure inside Google's scanner must never close the app; it is shown as a message instead
+        val started = runCatching {
+            val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+            GmsBarcodeScanning.getClient(context, options).startScan()
+        }
+        if (started.isFailure) {
+            error = "The scanner isn't available. Type the code instead."
+            return
+        }
+        started.getOrThrow()
             .addOnSuccessListener { barcode ->
                 val link = android.net.Uri.parse(barcode.rawValue.orEmpty())
                 val address = if (link.scheme == "drivecloud") link.getQueryParameter("url") else null

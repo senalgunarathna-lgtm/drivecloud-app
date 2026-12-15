@@ -7,6 +7,8 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns as Column
+import com.drivecloud.app.data.CloudApi
+import com.drivecloud.app.data.Servers
 import com.drivecloud.app.ui.AppPrefs
 
 /** A photo or video on the phone, and the album it is in. */
@@ -14,6 +16,10 @@ data class PhoneMedia(val id: Long, val album: String, val source: Source)
 
 /** Automatic backup: finds new photos and videos and queues them for upload. */
 object Camera {
+
+    /** How many new photos and videos are queued at a time, and how many may wait before more are added. */
+    private const val BATCH = 200
+    private const val MAX_WAITING = 300
 
     /** What to ask for when backup is switched on. */
     val permissions: Array<String> = buildList {
@@ -99,17 +105,42 @@ object Camera {
         val prefs = AppPrefs(context)
         if (!prefs.backupOn || !allowed(context)) return 0
 
+        // Wait until the queue has drained: thousands of queued files make the app slow
+        val waiting = Transfers.all().count { it.source == "backup" && !it.done && !it.failed }
+        if (waiting > MAX_WAITING) return 0
+
         val seen = seen(context)
-        val found = find(context, prefs.backupSince, prefs.backupCameraOnly).filter { it.id.toString() !in seen }
+        // A few hundred at a time; the rest are picked up by later scans
+        val found = find(context, prefs.backupSince, prefs.backupCameraOnly)
+            .filter { it.id.toString() !in seen }
+            .take(BATCH)
         if (found.isEmpty()) return 0
-        Transfers.backup(
-            context,
-            found.map { it.source to "${prefs.backupFolder}/${it.album}" },
-            prefs.backupServerId,
-            prefs.backupDrive
-        )
+
+        // Files the drive already has (after a reinstall, say) are marked done, not queued again
+        val present = alreadyOnDrive(context, prefs, found)
+        val queue = found.filterIndexed { index, _ -> index !in present }
+        if (queue.isNotEmpty()) {
+            Transfers.backup(
+                context,
+                queue.map { it.source to "${prefs.backupFolder}/${it.album}" },
+                prefs.backupServerId,
+                prefs.backupDrive
+            )
+        }
         store(context).edit().putStringSet("seen", seen + found.map { it.id.toString() }).apply()
-        return found.size
+        return queue.size
+    }
+
+    /** Positions in [found] that the drive already has, or none if the PC can't be asked right now. */
+    private fun alreadyOnDrive(context: Context, prefs: AppPrefs, found: List<PhoneMedia>): Set<Int> {
+        Servers.init(context)
+        val server = Servers.all.firstOrNull { it.id == prefs.backupServerId } ?: return emptySet()
+        val drive = server.copy(drive = prefs.backupDrive)
+        return runCatching {
+            CloudApi { drive }.have(
+                found.map { Triple("${prefs.backupFolder}/${it.album}/${it.source.name}", it.source.size, it.source.modified) }
+            )
+        }.getOrDefault(emptySet())
     }
 
     private fun store(context: Context) = context.getSharedPreferences("drivecloud_backup", Context.MODE_PRIVATE)

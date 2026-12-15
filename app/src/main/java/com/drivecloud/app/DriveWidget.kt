@@ -49,15 +49,17 @@ class DriveWidget : AppWidgetProvider() {
             val last = Camera.lastBackup(context)
 
             val views = RemoteViews(context.packageName, R.layout.widget_drive)
-            views.setTextViewText(
-                R.id.widget_title,
-                if (server == null) "Drive Cloud" else "${server.name} · ${if (online) "online" else "offline"}"
-            )
+            views.setImageViewResource(R.id.widget_logo, R.mipmap.ic_launcher)
+            views.setTextViewText(R.id.widget_title, server?.name ?: "Drive Cloud")
+            // The big number is what is left; the line under it says how full the drive is
+            views.setTextViewText(R.id.widget_free, if (total > 0) "${formatSize(free)} free" else "—")
             views.setTextViewText(
                 R.id.widget_space,
-                if (total > 0) "${formatSize(free)} free of ${formatSize(total)}" else "Open the app once"
+                if (total > 0) "of ${formatSize(total)} on the drive" else "Open the app once to see your drive"
             )
             views.setProgressBar(R.id.widget_bar, 100, if (total > 0) ((total - free) * 100 / total).toInt() else 0, false)
+            views.setTextViewText(R.id.widget_status, if (server == null) "Not connected" else if (online) "● Online" else "● Offline")
+            views.setTextColor(R.id.widget_status, if (online) 0xFF8FD3EA.toInt() else 0xFF9AAEB3.toInt())
             views.setTextViewText(
                 R.id.widget_backup,
                 if (last == 0L) "No backup yet" else "Backed up " + DateUtils.getRelativeTimeSpanString(last)

@@ -118,9 +118,11 @@ fun FilesScreen(vm: CloudViewModel) {
             Switcher(vm)
             Spacer(Modifier.height(10.dp))
 
-            PathChips(crumbs) { vm.jumpTo(it) }
-
-            Spacer(Modifier.height(8.dp))
+            // The folder path only shows once you are inside a folder
+            if (crumbs.isNotEmpty()) {
+                PathChips(crumbs) { vm.jumpTo(it) }
+                Spacer(Modifier.height(8.dp))
+            }
 
             PillTabs(
                 labels = listOf("All", "Photos", "Videos", "PDFs"),
@@ -128,18 +130,38 @@ fun FilesScreen(vm: CloudViewModel) {
                 onSelect = { vm.filesFilter = it }
             )
 
-            Spacer(Modifier.height(8.dp))
-
-            ActionRow(vm, showRecent) { showRecent = !showRecent }
+            // Only shows when something is selected, or files are waiting to be pasted
+            if (vm.selected.isNotEmpty() || (vm.clipboard.isNotEmpty() && vm.server.canWrite) || Creator.on) {
+                Spacer(Modifier.height(8.dp))
+                ActionRow(vm, showRecent) { showRecent = !showRecent }
+            }
 
             Spacer(Modifier.height(4.dp))
 
-            if (!showRecent && filter == 0) {
-                CountUpText(
-                    target = vm.entries.size.toLong(),
-                    format = { "$it items" },
-                    color = Muted,
-                    sizeSp = 13
+            // The item count, and the switch to recent files, on one quiet line
+            val tap = rememberFeel()
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (!showRecent && filter == 0) {
+                    CountUpText(
+                        target = vm.entries.size.toLong(),
+                        format = { "$it items" },
+                        color = Muted,
+                        sizeSp = 13
+                    )
+                }
+                Spacer(Modifier.weight(1f))
+                Text(
+                    if (showRecent) "All files" else "Recent",
+                    color = Bright,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable {
+                            tap(Feel.CLICK)
+                            showRecent = !showRecent
+                        }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
 
@@ -456,7 +478,6 @@ private fun ActionRow(vm: CloudViewModel, showRecent: Boolean, onRecent: () -> U
                 chip("Paste ${vm.clipboard.size} here", true) { vm.paste() }
                 chip("Cancel paste") { vm.clearClipboard() }
             }
-            chip("Recent", showRecent, onRecent)
             if (Creator.on && vm.server.canWrite) chip("Sort by date") { sorting = true }
         } else {
             chip("Download ${selected.size}", true) { vm.downloadSelected() }
