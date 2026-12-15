@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The card is drawn as a picture at the widget's exact size (WidgetArt), so it can follow
-     the app's theme and accent. The text sits on top as real text. -->
+<!-- A compact portrait card, two cells by two. The card, the ring and the bar are drawn as pictures
+     at their exact sizes (WidgetArt), so they follow the app's theme and accent color. -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
@@ -16,89 +16,104 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="12dp">
-
-        <ImageView
-            android:id="@+id/widget_ring"
-            android:layout_width="72dp"
-            android:layout_height="72dp"
-            android:contentDescription="Drive space used"
-            android:scaleType="fitCenter" />
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="11dp">
 
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:id="@+id/widget_logo"
-                    android:layout_width="18dp"
-                    android:layout_height="18dp"
-                    android:contentDescription="Drive Cloud"
-                    android:scaleType="fitCenter" />
-
-                <TextView
-                    android:id="@+id/widget_title"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:layout_weight="1"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:text="Drive Cloud"
-                    android:textColor="#E6EEF0"
-                    android:textSize="13sp"
-                    android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_status"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:maxLines="1"
-                    android:textColor="#8FD3EA"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
-            </LinearLayout>
+            <ImageView
+                android:id="@+id/widget_logo"
+                android:layout_width="17dp"
+                android:layout_height="17dp"
+                android:contentDescription="Drive Cloud"
+                android:scaleType="fitCenter" />
 
             <TextView
-                android:id="@+id/widget_free"
-                android:layout_width="match_parent"
+                android:id="@+id/widget_title"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
                 android:maxLines="1"
-                android:text="—"
+                android:text="Drive Cloud"
                 android:textColor="#E6EEF0"
-                android:textSize="22sp"
+                android:textSize="12sp"
                 android:textStyle="bold" />
 
             <TextView
-                android:id="@+id/widget_space"
-                android:layout_width="match_parent"
+                android:id="@+id/widget_status"
+                android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:maxLines="1"
-                android:text="Open the app once"
-                android:textColor="#9AAEB3"
-                android:textSize="12sp" />
-
-            <TextView
-                android:id="@+id/widget_backup"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="6dp"
-                android:maxLines="1"
-                android:textColor="#9AAEB3"
-                android:textSize="11sp" />
+                android:textColor="#8FD3EA"
+                android:textSize="10sp"
+                android:textStyle="bold" />
         </LinearLayout>
+
+        <ImageView
+            android:id="@+id/widget_ring"
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:layout_marginTop="5dp"
+            android:contentDescription="Drive space used"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/widget_free"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:ellipsize="end"
+            android:gravity="center_horizontal"
+            android:maxLines="1"
+            android:text="—"
+            android:textColor="#E6EEF0"
+            android:textSize="20sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/widget_space"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:maxLines="1"
+            android:text="Open the app once"
+            android:textColor="#9AAEB3"
+            android:textSize="11sp" />
+
+        <ImageView
+            android:id="@+id/widget_bar"
+            android:layout_width="match_parent"
+            android:layout_height="7dp"
+            android:layout_marginTop="7dp"
+            android:importantForAccessibility="no"
+            android:scaleType="fitXY" />
+
+        <TextView
+            android:id="@+id/widget_legend"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="5dp"
+            android:gravity="center_horizontal"
+            android:maxLines="1"
+            android:textColor="#9AAEB3"
+            android:textSize="9sp" />
+
+        <TextView
+            android:id="@+id/widget_backup"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="3dp"
+            android:gravity="center_horizontal"
+            android:maxLines="1"
+            android:textColor="#9AAEB3"
+            android:textSize="10sp" />
     </LinearLayout>
 </FrameLayout>
